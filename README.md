@@ -26,6 +26,12 @@ when everything is valid, 1 on a refused file, 2 on a wrong call or an
 unreadable file, 3 on an internal error — a fault of the product, family
 `INT`, which asks to be reported.
 
+The first notation a source file is written in is the Merise conceptual
+data model: entities, associations, properties and cardinalities, and
+what is refused, are described in [`docs/merise.md`](docs/merise.md).
+Its reader is not written yet: `foregram check` says of such a file only
+that it is well-formed.
+
 ```
 cargo test
 cargo run -p foregram -- validate <graph.json> [<layout.json>...]

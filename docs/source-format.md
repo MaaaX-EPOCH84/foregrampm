@@ -5,7 +5,8 @@ agent that drives it, and edited by hand. This document fixes the
 **grammar** of that file and the **document model** it yields; it fixes
 nothing about what the elements mean. Meaning belongs to the **notation**
 the file declares — the Merise conceptual data model first, UML later —
-and the notation's rules live in their own documents.
+and the notation's rules live in their own documents: [`merise.md`](merise.md)
+for the first.
 
 **One file is one drawing.** `gestpret.fg` becomes `gestpret.svg`.
 Several views of the same elements, and elements shared between files,
@@ -493,6 +494,10 @@ association PRET {
   MATERIEL 0,n
 }
 ```
+
+That file shows the grammar of a container. It is well-formed, and it
+is not a valid Merise model: the notation knows no `group` and refuses
+an element inside another — see [`merise.md`](merise.md).
 
 The four conceptual data models of the in-house corpus are written in
 this format next to their seed form, under `corpus/mcd/`:
