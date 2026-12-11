@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use foregram_graph::{Catalog, Diagnostic};
-use foregram_source::{Content, Document, Element, Item, NESTING_MAX, Value};
+use foregram_source::{Content, Document, Element, Item, NESTING_MAX, NOTATIONS, Value};
 
 fn read(text: &str) -> Document {
     Document::parse(text.as_bytes()).unwrap_or_else(|diags| {
@@ -106,7 +106,7 @@ fn the_four_models_of_the_corpus_are_read_as_their_seed_twins() {
         ("gestpret", 3, 7),
         ("commande", 19, 8),
         ("employe", 6, 8),
-        ("interpreteur_wl", 15, 9),
+        ("interpreteur_wl", 15, 12),
     ] {
         let document = read(&corpus(&format!("{name}.fg")));
         assert_eq!(document.elements.len(), count, "{name}");
@@ -535,6 +535,49 @@ fn the_header_comes_first_and_keys_are_given_once() {
     read("@a 1\ne A { @a 1 }\ne B { @a 1; f C { @a 2 } }");
     let diags = refusals(b"@a 1\n@a 2");
     assert_eq!(diags[0].text(), "key `@a` already given at 1:1");
+}
+
+#[test]
+fn the_notation_is_one_known_word() {
+    assert_eq!(NOTATIONS, ["merise"]);
+    assert_eq!(read("@notation merise\n").notation(), Some("merise"));
+    // A string names it as well as a word.
+    assert_eq!(read("@notation \"merise\"\n").notation(), Some("merise"));
+    assert_eq!(read("e A {}\n").notation(), None);
+    // Unknown, in another case, missing, more than one.
+    assert_eq!(places("@notation merisse\n"), [("SRC016", 1, 11)]);
+    assert_eq!(places("@notation Merise\n"), [("SRC016", 1, 11)]);
+    assert_eq!(
+        places("@direction right\n@notation\n"),
+        [("SRC016.none", 2, 1)]
+    );
+    assert_eq!(places("@notation merise uml\n"), [("SRC016.many", 1, 18)]);
+    // Given twice, it is the key that is refused, once.
+    assert_eq!(
+        places("@notation merise\n@notation uml\n"),
+        [("SRC013", 2, 1)]
+    );
+    // As an attribute of an element, it is nothing to the format.
+    read("e A { @notation anything }\n");
+    // Its refusal adds to the others.
+    assert_eq!(
+        places("@notation x\ne 1 {}\n"),
+        [("SRC016", 1, 11), ("SRC009", 2, 3)]
+    );
+    let diags = refusals(b"@notation uml");
+    assert_eq!(
+        diags[0].text(),
+        "unknown notation `uml`: the notations are `merise`"
+    );
+    assert_eq!(
+        diags[0].text_in(Catalog::french()),
+        "notation `uml` inconnue\u{a0}: les notations sont `merise`"
+    );
+    let diags = refusals(b"@notation a b c");
+    assert_eq!(
+        diags[0].text(),
+        "`@notation` names one notation, not 3: the notations are `merise`"
+    );
 }
 
 #[test]

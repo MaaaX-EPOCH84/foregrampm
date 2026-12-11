@@ -1,0 +1,10 @@
+@notation merise
+
+entity MEMBRE {
+  nom
+}
+
+association PRET {
+  #date
+  MEMBRE 0,n
+}

@@ -538,9 +538,11 @@ const EXCHANGE: &[&str] = &[
 ];
 /// The code family of the source format, documented in `source-format.md`.
 const SOURCE: &[&str] = &["SRC"];
+/// The code family of the Merise notation, documented in `merise.md`.
+const MERISE: &[&str] = &["MER"];
 /// Every family.
 const ALL: &[&str] = &[
-    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC",
+    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC", "MER",
 ];
 
 /// The rows of the tables of a documentation file.
@@ -640,7 +642,7 @@ fn the_source_format_documentation_lists_every_code_and_no_other() {
     let produced = codes_in(&keys.join("\n"), false, SOURCE);
     let documented = codes_in(&table_rows(&doc_named("source-format.md")), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 15);
+    assert_eq!(produced.len(), 16);
 
     // Each one is provoked by at least one test of the source crate.
     let mut tests = String::new();
@@ -652,6 +654,35 @@ fn the_source_format_documentation_lists_every_code_and_no_other() {
         tests.push_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path} : {e}")));
     }
     let tested = codes_in(&tests, true, SOURCE);
+    let untested: Vec<&String> = produced.difference(&tested).collect();
+    assert!(untested.is_empty(), "codes sans test : {untested:?}");
+}
+
+#[test]
+fn the_merise_documentation_lists_every_code_and_no_other() {
+    let keys: Vec<&str> = foregram_graph::Catalog::english().keys().collect();
+    let produced = codes_in(&keys.join("\n"), false, MERISE);
+    // Its tables cite the codes of the format and of the seed too: only
+    // those of the notation are compared.
+    let documented = codes_in(&table_rows(&doc_named("merise.md")), false, MERISE);
+    assert_eq!(produced, documented);
+    assert_eq!(produced.len(), 12);
+    // No other document lists a code of the notation.
+    for name in ["exchange-format.md", "source-format.md"] {
+        let cited = codes_in(&table_rows(&doc_named(name)), false, MERISE);
+        assert!(cited.is_empty(), "{name} : {cited:?}");
+    }
+
+    // Each one is provoked by at least one test of the Merise crate.
+    let mut tests = String::new();
+    for name in ["read.rs", "examples.rs"] {
+        let path = format!(
+            "{}/../foregram-merise/tests/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        tests.push_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path} : {e}")));
+    }
+    let tested = codes_in(&tests, true, MERISE);
     let untested: Vec<&String> = produced.difference(&tested).collect();
     assert!(untested.is_empty(), "codes sans test : {untested:?}");
 }

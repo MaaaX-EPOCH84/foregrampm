@@ -1,0 +1,19 @@
+@notation merise
+
+entity A {
+  #id
+}
+
+entity B {
+  #id
+}
+
+association R {
+  A 0,n
+  B 0,n
+}
+
+association S {
+  A 0,n
+  R 0,n
+}

@@ -29,8 +29,9 @@ unreadable file, 3 on an internal error — a fault of the product, family
 The first notation a source file is written in is the Merise conceptual
 data model: entities, associations, properties and cardinalities, and
 what is refused, are described in [`docs/merise.md`](docs/merise.md).
-Its reader is not written yet: `foregram check` says of such a file only
-that it is well-formed.
+`foregram check` reads a file that declares `@notation merise` by its
+rules, and says of a valid one how many entities and associations it
+has; a file with no `@notation` is only said to be well-formed.
 
 ```
 cargo test
@@ -77,15 +78,18 @@ are under [`corpus/bar/`](corpus/bar/README.md).
 
 ## Library
 
-Three product crates, with no I/O and no dependency outside the `png`
+Four product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
-feature) and `foregram-source` (reader of the source format, lookup by
-identifier, canonical form). Their public surface is frozen from
-**version 0.1.0** on: each crate documents it at the top of its
+feature), `foregram-source` (reader of the source format, lookup by
+identifier, canonical form) and `foregram-merise` (the Merise notation,
+from a source document to a conceptual data model). The public surface of
+the first three is frozen from **version 0.1.0** on, that of
+`foregram-merise` is listed and will be frozen with the conceptual data
+model: each crate documents it at the top of its
 `src/lib.rs`, `cargo doc` renders it, and a test (`tests/api.rs`) lists
 every exported name, so that a new `pub` is a decision. One example per
-crate shows the whole path, bytes in, values out:
+frozen crate shows the whole path, bytes in, values out:
 
 ```
 cargo run -p foregram-graph --example measure
@@ -96,7 +100,8 @@ cargo run -p foregram-source --example read
 ## WebAssembly
 
 `scripts/wasm.sh` checks that `foregram-graph`, `foregram-render` (without
-the `png` feature) and `foregram-source` build for `wasm32-unknown-unknown`
+the `png` feature), `foregram-source` and `foregram-merise` build for
+`wasm32-unknown-unknown`
 with no special flag. Only the build is held: nothing is run and no web API
 is exposed. The target is not installed by the script; if it is missing the
 script says so (exit 2):

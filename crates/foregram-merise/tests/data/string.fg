@@ -1,0 +1,16 @@
+@notation merise
+
+entity MEMBRE {
+  "#numéro de membre"
+}
+
+entity CARTE {
+  #numero
+}
+
+association DETENIR {
+  "MEMBRE"
+  "date d'émission"
+  "MEMBRE" 1,1
+  CARTE 0,1
+}

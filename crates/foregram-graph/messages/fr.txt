@@ -132,6 +132,23 @@ SRC012 = identifiant `{id}` déjà défini en {line}:{col}
 SRC013 = clé `@{key}` déjà donnée en {line}:{col}
 SRC014 = plus de {max} blocs imbriqués
 SRC015 = référence `{id}` : aucun élément ne porte cet identifiant
+SRC016 = notation `{name}` inconnue : les notations sont {notations}
+SRC016.none = `@notation` ne nomme aucune notation : les notations sont {notations}
+SRC016.many = `@notation` nomme une seule notation, pas {n} : les notations sont {notations}
+
+# Notation Merise : le modèle conceptuel de données
+MER001 = sorte `{kind}` : un élément Merise est une `entity` ou une `association`
+MER002 = élément `{id}` dans `{parent}` : Merise n'a pas de conteneur
+MER003 = une ligne de contenu est une propriété, une valeur, ou un lien, une entité puis sa cardinalité
+MER004 = lien vers `{entity}` dans l'entité `{id}` : seule une association porte des liens
+MER005 = cardinalité `{card}` : les cardinalités sont `0,1`, `0,n`, `1,1` et `1,n`
+MER006 = lien vers l'association `{id}` : un lien nomme une entité
+MER007 = l'association `{id}` a {links} : il en faut deux au moins
+MER008 = lien vers l'entité `{id}` sans sa cardinalité ; une propriété de ce nom s'écrit en chaîne
+MER009 = l'entité `{id}` n'a pas d'identifiant : une propriété au moins commence par `#`
+MER010 = identifiant `#{name}` dans l'association `{id}` : une association n'a pas d'identifiant propre
+MER011 = propriété `{name}` déjà donnée en {line}:{col}
+MER012 = propriété sans nom : une chaîne vide, ou `#` sans rien après
 
 # Ce qu'attendait le lecteur du texte d'ELK
 expect.literal = `{text}`
@@ -184,11 +201,12 @@ diag.file-bare = {file}: {diag}
 diag.refused = {file}: refusé ({count})
 
 # La ligne de commande du produit, `foregram`
-cli.usage = usage : foregram [--lang <code>] [--json] <commande> ...\n       foregram validate <graphe.json> [<placement.json>...]\n       foregram check <fichier.fg>...\n       foregram canon <fichier.json|fichier.fg>\n       foregram metrics <graphe.json> <placement.json>...\n       foregram render <graphe.json> <placement.json> <sortie.svg|sortie.png> [--scale <n>]\n       foregram --help | --version\n\n  validate  Valide un graphe, puis chaque placement par rapport à ce graphe.\n  check     Vérifie que chaque fichier source est bien formé : sa grammaire\n            et ses identifiants ; ce que dit son contenu revient à la notation.\n  canon     Lit un graphe ou un placement, reconnu à sa clé `format`, ou un\n            fichier source, et l'écrit sous sa forme canonique sur la sortie.\n  metrics   Confronte chaque placement au graphe et écrit ses mesures, une\n            ligne par mesure.\n  render    Confronte le placement au graphe et le dessine, d'aspect neutre,\n            dans un fichier SVG ou PNG choisi par son extension ; --scale\n            donne au PNG ses pixels par pixel du dessin, de 1 à 8.\n\n  Un fichier nommé - est l'entrée standard, une fois par appel.\n  --lang    Langue des messages : `en` (par défaut) ou `fr`.\n  --json    Résultats et refus en JSON, un objet par ligne, tous sur la\n            sortie standard ; voir docs/exchange-format.md.\n\ncodes de sortie : 0 tout est valide, 1 un fichier est refusé, 2 appel\n                 incorrect ou fichier illisible
+cli.usage = usage : foregram [--lang <code>] [--json] <commande> ...\n       foregram validate <graphe.json> [<placement.json>...]\n       foregram check <fichier.fg>...\n       foregram canon <fichier.json|fichier.fg>\n       foregram metrics <graphe.json> <placement.json>...\n       foregram render <graphe.json> <placement.json> <sortie.svg|sortie.png> [--scale <n>]\n       foregram --help | --version\n\n  validate  Valide un graphe, puis chaque placement par rapport à ce graphe.\n  check     Vérifie que chaque fichier source est bien formé : sa grammaire\n            et ses identifiants ; un fichier qui déclare une notation est\n            lu aussi selon ses règles.\n  canon     Lit un graphe ou un placement, reconnu à sa clé `format`, ou un\n            fichier source, et l'écrit sous sa forme canonique sur la sortie.\n  metrics   Confronte chaque placement au graphe et écrit ses mesures, une\n            ligne par mesure.\n  render    Confronte le placement au graphe et le dessine, d'aspect neutre,\n            dans un fichier SVG ou PNG choisi par son extension ; --scale\n            donne au PNG ses pixels par pixel du dessin, de 1 à 8.\n\n  Un fichier nommé - est l'entrée standard, une fois par appel.\n  --lang    Langue des messages : `en` (par défaut) ou `fr`.\n  --json    Résultats et refus en JSON, un objet par ligne, tous sur la\n            sortie standard ; voir docs/exchange-format.md.\n\ncodes de sortie : 0 tout est valide, 1 un fichier est refusé, 2 appel\n                 incorrect ou fichier illisible
 cli.stdin = <stdin>
 cli.lang-unknown = langue inconnue `{lang}` : les catalogues sont `en` et `fr`
 cli.valid-graph = {path}: graphe valide ({nodes}, {edges})
 cli.valid-source = {path}: source bien formée ({elements}, {directives})
+cli.valid-merise = {path}: MCD Merise valide ({entities}, {associations})
 cli.valid-layout = {path}: placement valide du graphe « {graph} » (moteur {engine} {version})
 cli.not-checked = {path}: non confronté au graphe, qui n'est pas valide
 cli.unreadable = {path}: lecture impossible : {error}
@@ -232,3 +250,9 @@ count.element.one = {n} élément
 count.element.other = {n} éléments
 count.directive.one = {n} directive
 count.directive.other = {n} directives
+count.entity.one = {n} entité
+count.entity.other = {n} entités
+count.association.one = {n} association
+count.association.other = {n} associations
+count.link.one = {n} lien
+count.link.other = {n} liens

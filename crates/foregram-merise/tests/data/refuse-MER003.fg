@@ -1,0 +1,6 @@
+@notation merise
+
+entity A {
+  #id
+  nom : texte
+}

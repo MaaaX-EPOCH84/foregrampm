@@ -179,6 +179,23 @@ SRC012 = identifier `{id}` already defined at {line}:{col}
 SRC013 = key `@{key}` already given at {line}:{col}
 SRC014 = more than {max} nested blocks
 SRC015 = reference `{id}`: no element has this identifier
+SRC016 = unknown notation `{name}`: the notations are {notations}
+SRC016.none = `@notation` names no notation: the notations are {notations}
+SRC016.many = `@notation` names one notation, not {n}: the notations are {notations}
+
+# Merise notation: the conceptual data model
+MER001 = kind `{kind}`: a Merise element is an `entity` or an `association`
+MER002 = element `{id}` inside `{parent}`: Merise has no container
+MER003 = a content line is a property, one value, or a link, an entity then its cardinality
+MER004 = link to `{entity}` in entity `{id}`: only an association carries links
+MER005 = cardinality `{card}`: the cardinalities are `0,1`, `0,n`, `1,1` and `1,n`
+MER006 = link to association `{id}`: a link names an entity
+MER007 = association `{id}` has {links}: it needs two at least
+MER008 = link to entity `{id}` without its cardinality; a property of that name is written as a string
+MER009 = entity `{id}` has no identifier: one property at least starts with `#`
+MER010 = identifier `#{name}` in association `{id}`: an association has no identifier of its own
+MER011 = property `{name}` already given at {line}:{col}
+MER012 = property with no name: an empty string, or `#` with nothing after it
 
 # What the ELK text reader expected
 expect.literal = `{text}`
@@ -231,12 +248,13 @@ diag.file-bare = {file}: {diag}
 diag.refused = {file}: refused ({count})
 
 # The product command line, `foregram`
-cli.usage = usage: foregram [--lang <code>] [--json] <command> ...\n       foregram validate <graph.json> [<layout.json>...]\n       foregram check <file.fg>...\n       foregram canon <file.json|file.fg>\n       foregram metrics <graph.json> <layout.json>...\n       foregram render <graph.json> <layout.json> <out.svg|out.png> [--scale <n>]\n       foregram --help | --version\n\n  validate  Validates a graph, then each layout against that graph.\n  check     Checks that each source file is well formed: its grammar and\n            its identifiers; what its content says is left to the notation.\n  canon     Reads a graph or a layout, told apart by its `format` key, or a\n            source file, and writes it in canonical form on the output.\n  metrics   Checks each layout against the graph and writes its metrics, one\n            line per measure.\n  render    Checks the layout against the graph and draws it, with a neutral\n            look, into an SVG or a PNG file chosen by its extension; --scale\n            gives the PNG its pixels per pixel of the drawing, 1 to 8.\n\n  A file named - is the standard input, once per call.\n  --lang    Language of the messages: `en` (default) or `fr`.\n  --json    Results and refusals as JSON, one object per line, all on the\n            standard output; see docs/exchange-format.md.\n\nexit codes: 0 everything is valid, 1 a file is refused, 2 wrong call or\n            unreadable file
+cli.usage = usage: foregram [--lang <code>] [--json] <command> ...\n       foregram validate <graph.json> [<layout.json>...]\n       foregram check <file.fg>...\n       foregram canon <file.json|file.fg>\n       foregram metrics <graph.json> <layout.json>...\n       foregram render <graph.json> <layout.json> <out.svg|out.png> [--scale <n>]\n       foregram --help | --version\n\n  validate  Validates a graph, then each layout against that graph.\n  check     Checks that each source file is well formed: its grammar and\n            its identifiers; a file that declares a notation is also read\n            by its rules.\n  canon     Reads a graph or a layout, told apart by its `format` key, or a\n            source file, and writes it in canonical form on the output.\n  metrics   Checks each layout against the graph and writes its metrics, one\n            line per measure.\n  render    Checks the layout against the graph and draws it, with a neutral\n            look, into an SVG or a PNG file chosen by its extension; --scale\n            gives the PNG its pixels per pixel of the drawing, 1 to 8.\n\n  A file named - is the standard input, once per call.\n  --lang    Language of the messages: `en` (default) or `fr`.\n  --json    Results and refusals as JSON, one object per line, all on the\n            standard output; see docs/exchange-format.md.\n\nexit codes: 0 everything is valid, 1 a file is refused, 2 wrong call or\n            unreadable file
 cli.stdin = <stdin>
 cli.lang-unknown = unknown language `{lang}`: the catalogues are `en` and `fr`
 cli.valid-graph = {path}: valid graph ({nodes}, {edges})
 cli.valid-layout = {path}: valid layout of graph "{graph}" (engine {engine} {version})
 cli.valid-source = {path}: well-formed source ({elements}, {directives})
+cli.valid-merise = {path}: valid Merise CDM ({entities}, {associations})
 cli.not-checked = {path}: not checked against the graph, which is not valid
 cli.unreadable = {path}: cannot read: {error}
 cli.unwritable = {path}: cannot write: {error}
@@ -322,3 +340,9 @@ count.element.one = {n} element
 count.element.other = {n} elements
 count.directive.one = {n} directive
 count.directive.other = {n} directives
+count.entity.one = {n} entity
+count.entity.other = {n} entities
+count.association.one = {n} association
+count.association.other = {n} associations
+count.link.one = {n} link
+count.link.other = {n} links

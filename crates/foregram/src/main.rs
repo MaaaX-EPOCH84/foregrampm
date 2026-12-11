@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `foregram` reads the interchange format and, for `check` and `canon`,
-//! the source format of a diagram. Imports of third-party formats (GraphML, ELK, MCD)
+//! the source format of a diagram; `check` also reads a file under the
+//! notation it declares. Imports of third-party formats (GraphML, ELK, MCD)
 //! and the reference engines stay in the bench, whose output arrives here
 //! on standard input (`-`).
 //!
@@ -26,6 +27,7 @@ use foregram_graph::json::{self, Kind, quote};
 use foregram_graph::{
     Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Layout, Message, Metrics, file_report,
 };
+use foregram_merise::Cdm;
 use foregram_source::{Document, Element, Item};
 
 /// Everything is valid.
@@ -264,7 +266,8 @@ fn validate(out: Out, graph_arg: &OsStr, layout_args: &[OsString]) -> u8 {
 }
 
 /// Checks that each source file is well formed: its grammar, its
-/// identifiers. What its content words mean is left to the notation.
+/// identifiers, its `@notation`. A file that declares a notation is then
+/// read by its rules; one that declares none is only well formed.
 /// Every file is read, even after a refusal.
 fn check(out: Out, args: &[OsString]) -> u8 {
     let mut status = VALID;
@@ -273,6 +276,23 @@ fn check(out: Out, args: &[OsString]) -> u8 {
             continue;
         };
         match Document::parse(&input.bytes) {
+            // `Document::parse` refuses any other notation (`SRC016`).
+            Ok(document) if document.notation() == Some("merise") => match Cdm::read(&document) {
+                Ok(cdm) => {
+                    let message = Message::new("cli.valid-merise")
+                        .text("path", &input.name)
+                        .msg(
+                            "entities",
+                            Message::count(cdm.entities.len(), "count.entity"),
+                        )
+                        .msg(
+                            "associations",
+                            Message::count(cdm.associations.len(), "count.association"),
+                        );
+                    out.said("valid", &input.name, message);
+                }
+                Err(diags) => out.refuse(&input.name, &diags, &mut status),
+            },
             Ok(document) => {
                 let message = Message::new("cli.valid-source")
                     .text("path", &input.name)

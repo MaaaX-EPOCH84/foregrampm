@@ -54,6 +54,7 @@ name = "foregram"
 version = "0.1.0"
 dependencies = [
  "foregram-graph",
+ "foregram-merise",
  "foregram-render",
  "foregram-source",
 ]
@@ -70,6 +71,14 @@ dependencies = [
 [[package]]
 name = "foregram-graph"
 version = "0.1.0"
+
+[[package]]
+name = "foregram-merise"
+version = "0.1.0"
+dependencies = [
+ "foregram-graph",
+ "foregram-source",
+]
 
 [[package]]
 name = "foregram-render"

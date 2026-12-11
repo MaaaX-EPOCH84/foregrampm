@@ -280,31 +280,9 @@ fn source_example(name: &str) -> String {
 
 #[test]
 fn a_well_formed_source_file_exits_zero_with_its_counts() {
-    let names = [
-        "commande.fg",
-        "employe.fg",
-        "gestpret.fg",
-        "interpreteur_wl.fg",
-    ];
-    let paths: Vec<String> = names.iter().map(|n| corpus(n)).collect();
-    let args: Vec<&str> = ["check"]
-        .into_iter()
-        .chain(paths.iter().map(String::as_str))
-        .collect();
-    let (code, out, err) = run(&args);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(err, "");
-    let counts = [(19, 2), (6, 2), (3, 2), (15, 2)];
-    let expected: String = paths
-        .iter()
-        .zip(counts)
-        .map(|(p, (e, d))| format!("{p}: well-formed source ({e} elements, {d} directives)\n"))
-        .collect();
-    assert_eq!(out, expected);
-
     // Elements are counted at every depth, directives in the header only;
     // the singular holds for one.
-    let nested = b"@notation merise\ngroup G {\n  @layer 1\n  entity A {}\n}\n";
+    let nested = b"@direction right\ngroup G {\n  @layer 1\n  entity A {}\n}\n";
     let (code, out, _) = run_with(&["check", "-"], nested);
     assert_eq!(code, 0);
     assert_eq!(
@@ -351,7 +329,7 @@ fn every_source_file_is_checked_even_after_a_refusal() {
     assert_eq!(code, 1);
     assert_eq!(
         out,
-        format!("{good}: well-formed source (3 elements, 2 directives)\n")
+        format!("{good}: valid Merise CDM (2 entities, 1 association)\n")
     );
     assert!(
         err.ends_with(&format!("{bad}: refused (2 errors)\n")),
@@ -361,7 +339,7 @@ fn every_source_file_is_checked_even_after_a_refusal() {
     // An unreadable file weighs more than a refusal, and stops nothing.
     let (code, out, err) = run(&["check", &bad, "absent.fg", &good]);
     assert_eq!(code, 2);
-    assert!(out.ends_with("(3 elements, 2 directives)\n"), "{out}");
+    assert!(out.ends_with("(2 entities, 1 association)\n"), "{out}");
     assert!(err.contains("absent.fg: cannot read: "), "{err}");
 }
 
@@ -399,7 +377,7 @@ fn check_speaks_french_and_json_with_the_same_codes() {
     let all = objects(&en);
     let kinds: Vec<String> = all.iter().map(|o| string(o, "kind")).collect();
     assert_eq!(kinds, ["valid", "diagnostic", "diagnostic", "error"]);
-    assert_eq!(string(&all[0], "key"), "cli.valid-source");
+    assert_eq!(string(&all[0], "key"), "cli.valid-merise");
     assert_eq!(string(&all[1], "code"), "SRC009");
     let strip = |stream: &str| -> Vec<String> {
         stream
@@ -421,9 +399,9 @@ fn the_documentation_shows_check_as_it_is() {
     let source = std::str::from_utf8(REFUSED_SOURCE).unwrap();
     assert!(doc.contains(&format!("```\n{source}```")), "{source}");
 
-    let good = corpus("gestpret.fg");
+    let good = source_example("container.fg");
     let (_, out, _) = run(&["check", &good]);
-    let out = out.replace(&good, "gestpret.fg");
+    let out = out.replace(&good, "container.fg");
     assert!(doc.contains(&format!("```\n{out}```")), "{out}");
 
     let bad = source_example("check.fg");
@@ -447,9 +425,169 @@ fn the_documentation_shows_check_as_it_is() {
         .filter(|name| name.starts_with("refuse-"))
         .collect();
     names.sort();
-    assert_eq!(names.len(), 14);
+    assert_eq!(names.len(), 15);
     for name in names {
         let path = source_example(&name);
+        let (code, out, err) = run(&["check", &path]);
+        assert_eq!((code, out.as_str()), (1, ""), "{name}");
+        let err = err.replace(&path, &name);
+        let after = section.split(&format!("`{name}`")).nth(1).unwrap();
+        assert_eq!(after.split("```\n").nth(3), Some(err.as_str()), "{name}");
+    }
+}
+
+// ------------------------------------------------------------- notation
+
+/// The refused file of the section on `check` of the Merise notation.
+const REFUSED_CDM: &[u8] = include_bytes!("../../foregram-merise/tests/data/check.fg");
+
+/// An example file of the Merise notation, by name.
+fn merise_example(name: &str) -> String {
+    format!(
+        "{}/../foregram-merise/tests/data/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+#[test]
+fn every_notation_the_format_knows_is_read_by_check() {
+    // `check` reads `merise`; a notation added to the format needs its
+    // reader here, or its files would pass as merely well formed.
+    assert_eq!(foregram_source::NOTATIONS, ["merise"]);
+}
+
+#[test]
+fn a_file_that_declares_merise_is_read_by_the_notation() {
+    let names = [
+        "commande.fg",
+        "employe.fg",
+        "gestpret.fg",
+        "interpreteur_wl.fg",
+    ];
+    let paths: Vec<String> = names.iter().map(|n| corpus(n)).collect();
+    let args: Vec<&str> = ["check"]
+        .into_iter()
+        .chain(paths.iter().map(String::as_str))
+        .collect();
+    let (code, out, err) = run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(err, "");
+    let counts = [
+        "10 entities, 9 associations",
+        "2 entities, 4 associations",
+        "2 entities, 1 association",
+        "11 entities, 4 associations",
+    ];
+    let expected: String = paths
+        .iter()
+        .zip(counts)
+        .map(|(p, c)| format!("{p}: valid Merise CDM ({c})\n"))
+        .collect();
+    assert_eq!(out, expected);
+
+    // The singular holds for one, and for none in French.
+    let one = b"@notation merise\nentity A { #id }\n";
+    let (_, out, _) = run_with(&["check", "-"], one);
+    assert_eq!(
+        out,
+        "<stdin>: valid Merise CDM (1 entity, 0 associations)\n"
+    );
+    let (_, out, _) = run_with(&["--lang", "fr", "check", "-"], one);
+    assert_eq!(
+        out,
+        "<stdin>: MCD Merise valide (1 entité, 0 association)\n"
+    );
+
+    // Without `@notation`, the same file is only well formed.
+    let (code, out, _) = run_with(&["check", "-"], b"entity A { nom }\n");
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        "<stdin>: well-formed source (1 element, 0 directives)\n"
+    );
+}
+
+#[test]
+fn a_refused_cdm_exits_one_with_every_refusal() {
+    let (code, out, err) = run_with(&["check", "-"], REFUSED_CDM);
+    assert_eq!((code, out.as_str()), (1, ""));
+    let codes: Vec<&str> = err
+        .lines()
+        .filter_map(|l| l.split("error[").nth(1))
+        .map(|rest| &rest[..6])
+        .collect();
+    assert_eq!(codes, ["MER009", "MER007", "MER010"]);
+    assert!(err.ends_with("<stdin>: refused (3 errors)\n"), "{err}");
+
+    // A file refused by the format is not read by the notation.
+    let (code, _, err) = run_with(&["check", "-"], b"@notation merise\nentity 1A { nom }\n");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("error[SRC009]") && !err.contains("MER"),
+        "{err}"
+    );
+
+    // An unknown notation is refused by the format.
+    let (code, _, err) = run_with(&["check", "-"], b"@notation merisse\nentity A {}\n");
+    assert_eq!(code, 1);
+    assert!(err.starts_with("<stdin>:1:11: error[SRC016]: "), "{err}");
+
+    // Under --json and in French: same codes, same positions.
+    let (_, en, _) = run_with(&["--json", "check", "-"], REFUSED_CDM);
+    let (_, fr, _) = run_with(&["--json", "--lang", "fr", "check", "-"], REFUSED_CDM);
+    let strip = |stream: &str| -> Vec<String> {
+        stream
+            .lines()
+            .map(|line| line.split(", \"text\": ").next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(strip(&en), strip(&fr));
+    assert_ne!(en, fr);
+    let (_, out, _) = run_with(
+        &["--json", "check", "-"],
+        b"@notation merise\nentity A { #id }\n",
+    );
+    let all = objects(&out);
+    assert_eq!(string(&all[0], "kind"), "valid");
+    assert_eq!(string(&all[0], "key"), "cli.valid-merise");
+}
+
+#[test]
+fn the_merise_documentation_shows_check_as_it_is() {
+    let doc = std::fs::read_to_string(format!(
+        "{}/../../docs/merise.md",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let good = corpus("gestpret.fg");
+    let (_, out, _) = run(&["check", &good]);
+    let out = out.replace(&good, "gestpret.fg");
+    assert!(doc.contains(&format!("```\n{out}```")), "{out}");
+
+    let bad = merise_example("check.fg");
+    let (_, _, err) = run(&["check", &bad]);
+    let err = err.replace(&bad, "check.fg");
+    assert!(doc.contains(&format!("```\n{err}```")), "{err}");
+
+    let (_, out, _) = run_with(&["--json", "check", "-"], REFUSED_CDM);
+    assert!(doc.contains(&format!("```json\n{out}```")), "{out}");
+
+    // Each refused example file, with what `check` says of it; the tests of
+    // the notation hold the list of these files.
+    let section = doc.split("\n## Example files\n").nth(1).unwrap();
+    let dir = format!(
+        "{}/../foregram-merise/tests/data",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("refuse-"))
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 13);
+    for name in names {
+        let path = merise_example(&name);
         let (code, out, err) = run(&["check", &path]);
         assert_eq!((code, out.as_str()), (1, ""), "{name}");
         let err = err.replace(&path, &name);

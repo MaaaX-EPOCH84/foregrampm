@@ -21,6 +21,7 @@ const SURFACE: &[&str] = &[
     "Index",
     "Item",
     "NESTING_MAX",
+    "NOTATIONS",
     "Value",
 ];
 

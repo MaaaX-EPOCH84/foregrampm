@@ -1,0 +1,20 @@
+@notation merise
+
+entity ENSEIGNANT {
+  #id_enseignant
+}
+
+entity CLASSE {
+  #id_classe
+}
+
+entity MATIERE {
+  #id_matiere
+}
+
+association ENSEIGNER {
+  heures
+  ENSEIGNANT 0,n
+  CLASSE 1,n
+  MATIERE 0,n
+}

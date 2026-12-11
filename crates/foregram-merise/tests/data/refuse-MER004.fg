@@ -1,0 +1,10 @@
+@notation merise
+
+entity A {
+  #id
+  B 0,n
+}
+
+entity B {
+  #id
+}

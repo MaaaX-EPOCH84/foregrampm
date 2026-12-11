@@ -1,0 +1,5 @@
+@notation merise
+
+entity A {
+  nom
+}

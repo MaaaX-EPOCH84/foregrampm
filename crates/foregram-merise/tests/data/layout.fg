@@ -1,0 +1,18 @@
+@notation merise
+@direction right
+
+entity CLIENT "Client" {
+  @layer 1
+  #id_client
+  nom
+}
+
+entity COMMANDE "Commande" {
+  @layer 2
+  #numero
+}
+
+association PASSER "passe" {
+  CLIENT 0,n
+  COMMANDE 1,1
+}

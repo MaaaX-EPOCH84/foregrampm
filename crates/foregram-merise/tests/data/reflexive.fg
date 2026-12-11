@@ -1,0 +1,11 @@
+@notation merise
+
+entity EMPLOYE {
+  #matricule
+  nom
+}
+
+association ENCADRER {
+  EMPLOYE 0,n
+  EMPLOYE 0,1
+}

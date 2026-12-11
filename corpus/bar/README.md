@@ -8,6 +8,12 @@ rustc 1.99.0) gave the same bytes. These are the figures ForegramPM's own
 layout engine has to beat; the measures are defined in the section
 "Metrics" of `docs/exchange-format.md`, the board in "Board and report".
 
+Recorded again on 2026-12-11, after the in-house model `interpreteur_wl`
+was corrected (one identifier per entity, no foreign key): its two layouts,
+its two drawings and its rows of `metrics.json` and of the `mcd` table of
+`report.md` changed, nothing else. Every other file of the run is the same,
+byte for byte, as in the run of 2026-10-14, and `refused.txt` is unchanged.
+
 | File | Content |
 |---|---|
 | `report.md` | The report as `board` wrote it: per corpus, graphs laid out and refused by each engine, four statistics per measure, and the paired comparison on the graphs both engines laid out |

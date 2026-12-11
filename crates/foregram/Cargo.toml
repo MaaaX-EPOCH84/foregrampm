@@ -14,6 +14,7 @@ publish.workspace = true
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }
+foregram-merise = { path = "../foregram-merise" }
 foregram-render = { path = "../foregram-render", features = ["png"] }
 foregram-source = { path = "../foregram-source" }
 

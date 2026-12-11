@@ -1,0 +1,9 @@
+@notation merise
+
+entity A {
+  #id
+
+  entity B {
+    #id
+  }
+}

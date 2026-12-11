@@ -4,36 +4,35 @@
 //
 // Même modèle que `interpreteur_wl.mcd`, tiré de l'analyse WinDev
 // `interpreteur_wl.xdd` : une entité par fichier de données, dans l'ordre
-// de l'analyse, les clés uniques et automatiques marquées comme
-// identifiants ; les quatre associations et leurs cardinalités sont celles
-// que `HListeLiaison` a relevées. Six fichiers restent sans lien.
+// de l'analyse. Un MCD n'a qu'un identifiant par entité et aucune clé
+// étrangère : la clé automatique (`UID…`) seule est marquée `#`, les autres
+// clés uniques restent des propriétés, et les clés étrangères de
+// `HFClassicTable1` (`IDTable2` à `IDTable5`) sont retirées, les
+// associations les portent. Les quatre associations et leurs cardinalités
+// sont celles que `HListeLiaison` a relevées. Six fichiers restent sans lien.
 
 @notation merise
 @direction right
 
 entity HFClassicTable3 {
   #UIDTable3
-  #IDTable3
+  IDTable3
 }
 
 entity HFClassicTable1 {
   #UIDTable1
-  #UnEntierCleUnique
+  UnEntierCleUnique
   UnReel
   UnDecimal
   UnTexte
   UnTexteUnicode
   UnMemoTexte
   UnMemoTexteUnicode
-  #IDTable2
-  #IDTable3
-  #IDTable4
-  #IDTable5
 }
 
 entity HFClassicTable2 {
   #UIDTable2
-  #IDTable2
+  IDTable2
 }
 
 entity SQLServerTable1 {
@@ -42,12 +41,12 @@ entity SQLServerTable1 {
 
 entity HFClassicTable4 {
   #UIDTable4
-  #IDTable4
+  IDTable4
 }
 
 entity HFClassicTable5 {
   #UIDTable5
-  #IDTable5
+  IDTable5
 }
 
 entity MySQLTable1 {

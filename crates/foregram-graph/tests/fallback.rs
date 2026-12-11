@@ -134,7 +134,12 @@ fn every_fallback_of_the_product_says_why() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut seen = 0;
     let mut found = Vec::new();
-    for krate in ["foregram-graph", "foregram-render", "foregram-source"] {
+    for krate in [
+        "foregram-graph",
+        "foregram-render",
+        "foregram-source",
+        "foregram-merise",
+    ] {
         let dir = root.join(krate).join("src");
         for path in sources(&dir) {
             seen += 1;
@@ -147,7 +152,7 @@ fn every_fallback_of_the_product_says_why() {
             }
         }
     }
-    assert!(seen >= 16, "trop peu de sources lues : {seen}");
+    assert!(seen >= 19, "trop peu de sources lues : {seen}");
     assert!(
         found.is_empty(),
         "replis sans motif (`// fallback: …` attendu au-dessus) :\n{}",

@@ -102,12 +102,16 @@ a whole declares.
 ```
 
 A directive is `@`, a key, then zero or more values. In this version of
-the format every value is opaque: the format keeps the words and strings
-with their positions and interprets none of them. The notation reads
-`@notation`; the layout and the renderer will read the directives that
-pin a drawing — direction, window, ratio — when they exist. A directive
-after the first element is refused: the header is in one place. A key
-given twice in the header is refused.
+the format every value is opaque but one: the format keeps the words and
+strings with their positions and interprets none of them, except the
+value of `@notation`, which picks the rules the content lines are read
+by. It must be one value naming a notation the format knows — `merise`
+only in this version, written so —, otherwise the file is refused with
+`SRC016`: a mistyped notation would otherwise pass for a file checked by
+none. The layout and the renderer will read the directives that pin a
+drawing — direction, window, ratio — when they exist. A directive after
+the first element is refused: the header is in one place. A key given
+twice in the header is refused.
 
 ### Element
 
@@ -163,10 +167,10 @@ A key given twice in the same block is refused.
 
 The format refuses what breaks the grammar above, and what breaks the
 two rules it owns: the identifier's form and its uniqueness. It accepts
-any kind, any directive key, any content: a file under an unknown
-notation, or with no `@notation` at all, is **well-formed** when its
-text parses, and that is all `foregram check` says of it in this
-version.
+any kind, any directive key, any content: a file with no `@notation`
+is **well-formed** when its text parses, and that is all `foregram
+check` says of it. A file that declares a notation is then read by it,
+by rules of their own: [`merise.md`](merise.md) for Merise.
 
 Which content words name other elements is the notation's business —
 in Merise, the first word of `MEMBRE 0,n` does. The format provides the
@@ -179,8 +183,7 @@ with case mattering; it refuses an unknown identifier with `SRC015`, at
 the position of the value given; and it knows nothing of the element a
 value comes from, so an element may name itself and the notation judges
 whether that makes sense. Nothing in the format itself produces `SRC015`:
-`foregram check` accepts a well-formed file whatever its content words
-say, until a notation reads them.
+the notation does, when it resolves the entity of a link.
 
 ## Document model
 
@@ -317,12 +320,17 @@ foregram check <file.fg>...
 `check` reads each file, even after a refusal, and says whether it is
 well formed: its text, its grammar, its identifiers, as the rest of this
 document describes them. A file named `-` is the standard input. A
-well-formed file gets one line, which counts its elements, at every
-depth, and the directives of its header:
+well-formed file with no `@notation` gets one line, which counts its
+elements, at every depth, and the directives of its header — here
+`container.fg`, one of the example files below:
 
 ```
-gestpret.fg: well-formed source (3 elements, 2 directives)
+container.fg: well-formed source (5 elements, 0 directives)
 ```
+
+A well-formed file that declares a notation is then read by its rules,
+and the line is the notation's: [`merise.md`](merise.md#checking) for
+Merise.
 
 A refused file gets its refusals on the error output, sorted by
 position, then one line that counts them, as for the exchange format.
@@ -345,9 +353,9 @@ The exit code is 0 when every file is well formed, 1 when a file is
 refused, 2 on a wrong call or a file that cannot be read; 3 is reserved
 to an internal error, as in [the exchange
 format](exchange-format.md#internal-errors), which no reading of a source
-file produces. `check` does
-not build the index: no notation reads the content words yet, so
-nothing resolves a reference and `SRC015` never comes out of it.
+file produces. For a file with no `@notation`, `check` builds no
+index: nothing resolves its content words, and `SRC015` comes out only
+of a notation, under its own rules.
 
 `--lang fr` says the same in French, with the same codes and positions;
 `--json` writes the stream described in
@@ -416,6 +424,7 @@ numbers:
 | SRC013 | a directive or attribute key given twice in the same header or block |
 | SRC014 | more than 32 nested blocks |
 | SRC015 | a reference to an identifier no element has — produced by the lookup, when a notation resolves a content word |
+| SRC016 | a `@notation` that does not name one known notation: an unknown word, no word, or more than one |
 
 The codes are reserved here and produced by the reader, `SRC015` by its
 lookup; the
@@ -514,9 +523,12 @@ under it. The file of the section on checking, where refusals add up,
 is in the same directory.
 
 Two refused files are not text: in them, and only in them, `\xHH`
-stands for the byte of hexadecimal value `HH`. `SRC015` has no file:
-only the lookup produces it, and no notation calls the lookup before
-the conceptual data model.
+stands for the byte of hexadecimal value `HH`. `SRC015` has no file
+here: only the lookup produces it, when a notation resolves a reference,
+and its file is with [the notation's](merise.md#example-files). The
+accepted files show the grammar alone: those that declare `@notation
+merise` are not all valid conceptual data models, which `check` reads
+them as.
 
 ### Accepted
 
@@ -879,4 +891,19 @@ group G0 {
 ```
 refuse-SRC014.fg:33:75: error[SRC014]: more than 32 nested blocks
 refuse-SRC014.fg: refused (1 error)
+```
+
+`refuse-SRC016.fg` — a notation the format does not know:
+
+```
+@notation merisse
+
+entity A {
+  #id
+}
+```
+
+```
+refuse-SRC016.fg:1:11: error[SRC016]: unknown notation `merisse`: the notations are `merise`
+refuse-SRC016.fg: refused (1 error)
 ```

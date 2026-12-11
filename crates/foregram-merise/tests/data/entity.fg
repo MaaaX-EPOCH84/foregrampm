@@ -1,0 +1,8 @@
+@notation merise
+
+entity SIEGE "Siège" {
+  #rang
+  #numero
+  categorie
+  "prix de base"
+}

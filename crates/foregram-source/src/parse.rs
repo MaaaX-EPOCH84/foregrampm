@@ -12,6 +12,10 @@ use crate::model::{Comment, Content, Directive, Document, Element, Item, Value};
 /// The deepest nesting of blocks the format accepts.
 pub const NESTING_MAX: usize = 32;
 
+/// The notations a file may declare by `@notation`, the one directive the
+/// format judges: it picks the rules the content lines are read by.
+pub const NOTATIONS: &[&str] = &["merise"];
+
 impl Document {
     /// Reads a source file.
     ///
@@ -29,6 +33,7 @@ impl Document {
             ids: BTreeMap::new(),
         };
         let document = parser.document();
+        parser.notation(&document);
         if parser.diags.is_empty() {
             Ok(document)
         } else {
@@ -37,7 +42,23 @@ impl Document {
             Err(diags)
         }
     }
+
+    /// The notation the header declares by `@notation`, one of
+    /// [`NOTATIONS`]; `None` when there is no such directive, and the file
+    /// is then only well-formed. A document read by [`Document::parse`]
+    /// names a known notation or none; one built by hand is answered as it
+    /// stands.
+    pub fn notation(&self) -> Option<&str> {
+        self.directives
+            .iter()
+            .find(|directive| directive.key == NOTATION_KEY)
+            .and_then(|directive| directive.values.first())
+            .map(|value| value.text.as_str())
+    }
 }
+
+/// The key of the directive that declares the notation.
+const NOTATION_KEY: &str = "notation";
 
 /// What ended a run of values.
 enum Stop {
@@ -85,6 +106,43 @@ struct Head {
 impl<'a> Parser<'a> {
     fn refuse(&mut self, pos: Pos, message: Message) {
         self.diags.push(Diagnostic::new(pos, message));
+    }
+
+    /// Judges `@notation`: one value, which names a known notation, as
+    /// written. The key appears once at most: a second one is `SRC013`.
+    fn notation(&mut self, document: &Document) {
+        // fallback: no `@notation`, the file is only well formed
+        let Some(directive) = document
+            .directives
+            .iter()
+            .find(|directive| directive.key == NOTATION_KEY)
+        else {
+            return;
+        };
+        let known = NOTATIONS
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match directive.values.as_slice() {
+            [] => self.refuse(
+                directive.pos,
+                Message::new("SRC016.none").text("notations", known),
+            ),
+            [value] if NOTATIONS.contains(&value.text.as_str()) => {}
+            [value] => {
+                let message = Message::new("SRC016")
+                    .text("name", &value.text)
+                    .text("notations", known);
+                self.refuse(value.pos, message);
+            }
+            [_, second, ..] => {
+                let message = Message::new("SRC016.many")
+                    .text("n", directive.values.len())
+                    .text("notations", known);
+                self.refuse(second.pos, message);
+            }
+        }
     }
 
     fn peek(&self) -> Option<&'a Token> {

@@ -4,45 +4,44 @@
 #
 # Tiré de l'analyse WinDev `interpreteur_wl.xdd` (projet d'essai de
 # `claude_skills`) : une entité par fichier de données, dans l'ordre de
-# l'analyse, chaque rubrique sauf les clés composées, les clés uniques et
-# automatiques marquées comme identifiants. Le `.xdd` ne porte aucune
-# liaison : les quatre associations et leurs cardinalités sont celles que
-# `HListeLiaison` a relevées sur cette analyse (skill-prog-wlangage,
-# `references/analyse.md`). Six fichiers, sur d'autres connexions, restent
-# sans lien.
+# l'analyse, chaque rubrique sauf les clés composées. Un MCD n'a qu'un
+# identifiant par entité et aucune clé étrangère : la clé automatique
+# (`UID…`) seule est marquée `#`, les autres clés uniques restent des
+# propriétés, et les clés étrangères de `HFClassicTable1` (`IDTable2` à
+# `IDTable5`) sont retirées, les associations les portent. Le `.xdd` ne
+# porte aucune liaison : les quatre associations et leurs cardinalités sont
+# celles que `HListeLiaison` a relevées sur cette analyse
+# (skill-prog-wlangage, `references/analyse.md`). Six fichiers, sur
+# d'autres connexions, restent sans lien.
 
 entite HFClassicTable3
   #UIDTable3
-  #IDTable3
+  IDTable3
 
 entite HFClassicTable1
   #UIDTable1
-  #UnEntierCleUnique
+  UnEntierCleUnique
   UnReel
   UnDecimal
   UnTexte
   UnTexteUnicode
   UnMemoTexte
   UnMemoTexteUnicode
-  #IDTable2
-  #IDTable3
-  #IDTable4
-  #IDTable5
 
 entite HFClassicTable2
   #UIDTable2
-  #IDTable2
+  IDTable2
 
 entite SQLServerTable1
   #UIDSQLServerTable1
 
 entite HFClassicTable4
   #UIDTable4
-  #IDTable4
+  IDTable4
 
 entite HFClassicTable5
   #UIDTable5
-  #IDTable5
+  IDTable5
 
 entite MySQLTable1
   #UIDMySQLTable1

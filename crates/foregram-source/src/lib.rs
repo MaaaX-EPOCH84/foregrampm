@@ -39,6 +39,8 @@
 //! - **Reading and writing**: `Document::parse`, which returns the document
 //!   or every refusal of the file, never a partial document;
 //!   `Document::to_text`, the canonical form; the limit [`NESTING_MAX`].
+//! - **Notation**: `Document::notation`, the one directive the format
+//!   judges, among [`NOTATIONS`].
 //! - **Identifiers**: [`Index`], built over a document, which finds an
 //!   element by identifier or resolves a value into one.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of
@@ -54,4 +56,4 @@ mod parse;
 
 pub use index::Index;
 pub use model::{Comment, Content, Directive, Document, Element, Item, Value};
-pub use parse::NESTING_MAX;
+pub use parse::{NESTING_MAX, NOTATIONS};

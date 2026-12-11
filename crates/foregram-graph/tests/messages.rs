@@ -355,8 +355,8 @@ fn every_catalogue_entry_is_reached_and_none_is_dead() {
 
     // The entries of the product's command line, of the bench — command
     // line, GraphML, ELK and MCD imports, reference engines, board —, of
-    // the rendering and of the source reader, which their own tests
-    // exercise.
+    // the rendering, of the source reader and of the Merise notation,
+    // which their own tests exercise.
     let mut bench_keys = BTreeSet::new();
     for name in [
         "foregram/src/main.rs",
@@ -378,6 +378,7 @@ fn every_catalogue_entry_is_reached_and_none_is_dead() {
         "foregram-source/src/index.rs",
         "foregram-source/src/lex.rs",
         "foregram-source/src/parse.rs",
+        "foregram-merise/src/read.rs",
     ] {
         let path = format!("{}/../{name}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).unwrap();
@@ -437,7 +438,7 @@ fn bench_only(key: &str) -> bool {
 
 /// Every code family, three capital letters each.
 const FAMILIES: &[&str] = &[
-    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC",
+    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC", "MER",
 ];
 /// The families of the bench's imports and reference engines.
 const BENCH: &[&str] = &["GML", "ELK", "MCD", "REF"];

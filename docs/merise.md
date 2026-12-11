@@ -18,11 +18,11 @@ The notation takes over the text format of the seed, `dessiner_mcd.py`,
 with the same four conventions — properties inside the entity,
 identifier underlined, association carrying its own properties,
 cardinalities against the entity — and with every refusal of the seed
-kept; the [last section](#from-the-seed) matches them one by one. It is
-stricter than the seed on three points, where the seed drew silently
-something Merise does not allow: an entity with no identifier, an
-identifier in an association, and a link whose cardinality was
-forgotten.
+kept; the section [From the seed](#from-the-seed) matches them one by
+one. It is stricter than the seed on four points, where the seed drew
+silently something Merise does not allow: an entity with no identifier,
+an identifier in an association, a link whose cardinality was
+forgotten, and a property given twice.
 
 ## Declaring the notation
 
@@ -32,7 +32,10 @@ forgotten.
 
 A file is a Merise CDM when its header carries the directive `@notation`
 with the single word `merise`, in lower case. Without it the file is
-only a well-formed source file, and nothing below applies.
+only a well-formed source file, and nothing below applies. Any other
+notation — `merisse`, `Merise`, no word, two words — is refused by the
+format itself, with `SRC016`: a mistyped notation would otherwise pass
+for a file checked by none.
 
 It is the only directive the notation reads. `@direction` belongs to the
 layout, `@lang` and `@emoji` to the text of the drawing, and none of
@@ -293,11 +296,62 @@ entity A { #id; nom; nom }                     // MER011
 entity A { #id; "" }                           // MER012
 ```
 
-The codes are reserved here. The reader of the notation produces them;
-until it exists nothing does, and `foregram check` says of a Merise file
-only that it is well-formed. When the reader comes, a test will hold
-this table and the codes it produces together, each code provoked by a
-file of its own, as for the source format.
+The reader of the notation, the crate `foregram-merise`, produces them.
+A test holds this table and the catalogue together, and each code is
+provoked by a file of its own, shown under [Example files](#example-files).
+
+## Checking
+
+```
+foregram check <file.fg>...
+```
+
+`check` reads each file as a source file first, as the [source
+format](source-format.md#checking) describes; a well-formed file whose
+header declares `@notation merise` is then read by this notation. A
+valid CDM gets one line, which counts its entities and its associations:
+
+```
+gestpret.fg: valid Merise CDM (2 entities, 1 association)
+```
+
+A file refused by the format is not read by the notation: its refusals
+are the format's alone. A refused CDM gets its refusals on the error
+output, sorted by position, then one line that counts them. For the
+file `check.fg`, one of the example files below:
+
+```
+@notation merise
+
+entity MEMBRE {
+  nom
+}
+
+association PRET {
+  #date
+  MEMBRE 0,n
+}
+```
+
+```
+check.fg:3:8: error[MER009]: entity `MEMBRE` has no identifier: one property at least starts with `#`
+check.fg:7:13: error[MER007]: association `PRET` has 1 link: it needs two at least
+check.fg:8:3: error[MER010]: identifier `#date` in association `PRET`: an association has no identifier of its own
+check.fg: refused (3 errors)
+```
+
+The exit codes are those of the source format: 0 when every file is
+valid, 1 when a file is refused, 2 on a wrong call or a file that cannot
+be read. `--lang fr` says the same in French, with the same codes and
+positions; `--json` writes one `valid` object per valid CDM, whose key is
+`cli.valid-merise`, and one `diagnostic` object per refusal. The same
+file, read from the standard input:
+
+```json
+{"kind": "diagnostic", "file": "<stdin>", "code": "MER009", "line": 3, "col": 8, "key": "MER009", "args": {"id": "MEMBRE"}, "text": "entity `MEMBRE` has no identifier: one property at least starts with `#`"}
+{"kind": "diagnostic", "file": "<stdin>", "code": "MER007", "line": 7, "col": 13, "key": "MER007", "args": {"id": "PRET", "links": {"key": "count.link", "args": {"n": "1"}}}, "text": "association `PRET` has 1 link: it needs two at least"}
+{"kind": "diagnostic", "file": "<stdin>", "code": "MER010", "line": 8, "col": 3, "key": "MER010", "args": {"name": "date", "id": "PRET"}, "text": "identifier `#date` in association `PRET`: an association has no identifier of its own"}
+```
 
 ## Examples
 
@@ -336,3 +390,396 @@ seed's `entite` is refused with `MER001`. What the seed accepted and the
 notation refuses: an entity with no identifier (`MER009`), an identifier
 in an association (`MER010`), a link with no cardinality read as a
 property (`MER008`), a property given twice (`MER011`).
+
+## Example files
+
+The tests of the reader read these files by name, in
+`crates/foregram-merise/tests/data/`; this section shows each of them as
+it is, and a test holds the two together. Every file is well formed and
+in canonical form; every accepted file is a valid CDM; every refused
+file gets one refusal, of its own code, and its `check` output is shown
+under it. The file of the section on checking, where refusals add up, is
+in the same directory.
+
+### Accepted
+
+`entity.fg` — An entity: a composite identifier of two properties, a label, a property written as a string.
+
+```
+@notation merise
+
+entity SIEGE "Siège" {
+  #rang
+  #numero
+  categorie
+  "prix de base"
+}
+```
+
+`association.fg` — A binary association that carries a property of its own.
+
+```
+@notation merise
+
+entity MEMBRE {
+  #id_membre
+  nom
+}
+
+entity MATERIEL {
+  #id_materiel
+  designation
+}
+
+association PRET {
+  date_pret
+  MEMBRE 0,n
+  MATERIEL 0,n
+}
+```
+
+`ternary.fg` — A ternary association: three links, and a property.
+
+```
+@notation merise
+
+entity ENSEIGNANT {
+  #id_enseignant
+}
+
+entity CLASSE {
+  #id_classe
+}
+
+entity MATIERE {
+  #id_matiere
+}
+
+association ENSEIGNER {
+  heures
+  ENSEIGNANT 0,n
+  CLASSE 1,n
+  MATIERE 0,n
+}
+```
+
+`reflexive.fg` — A reflexive association: the same entity linked twice, the links told apart by their order.
+
+```
+@notation merise
+
+entity EMPLOYE {
+  #matricule
+  nom
+}
+
+association ENCADRER {
+  EMPLOYE 0,n
+  EMPLOYE 0,1
+}
+```
+
+`string.fg` — Strings: an identifier property with a blank, a property named like an entity, and a link whose entity is a string.
+
+```
+@notation merise
+
+entity MEMBRE {
+  "#numéro de membre"
+}
+
+entity CARTE {
+  #numero
+}
+
+association DETENIR {
+  "MEMBRE"
+  "date d'émission"
+  "MEMBRE" 1,1
+  CARTE 0,1
+}
+```
+
+`layout.fg` — What the notation leaves alone: a directive and attributes of the layout, and labels.
+
+```
+@notation merise
+@direction right
+
+entity CLIENT "Client" {
+  @layer 1
+  #id_client
+  nom
+}
+
+entity COMMANDE "Commande" {
+  @layer 2
+  #numero
+}
+
+association PASSER "passe" {
+  CLIENT 0,n
+  COMMANDE 1,1
+}
+```
+
+### Refused
+
+`refuse-MER001.fg` — a kind that is neither `entity` nor `association`:
+
+```
+@notation merise
+
+table CLIENT {
+  #id
+}
+```
+
+```
+refuse-MER001.fg:3:1: error[MER001]: kind `table`: a Merise element is an `entity` or an `association`
+refuse-MER001.fg: refused (1 error)
+```
+
+`refuse-MER002.fg` — an element inside another:
+
+```
+@notation merise
+
+entity A {
+  #id
+
+  entity B {
+    #id
+  }
+}
+```
+
+```
+refuse-MER002.fg:6:3: error[MER002]: element `B` inside `A`: Merise has no container
+refuse-MER002.fg: refused (1 error)
+```
+
+`refuse-MER003.fg` — a line that is neither a property nor a link:
+
+```
+@notation merise
+
+entity A {
+  #id
+  nom : texte
+}
+```
+
+```
+refuse-MER003.fg:5:3: error[MER003]: a content line is a property, one value, or a link, an entity then its cardinality
+refuse-MER003.fg: refused (1 error)
+```
+
+`refuse-MER004.fg` — a link in an entity:
+
+```
+@notation merise
+
+entity A {
+  #id
+  B 0,n
+}
+
+entity B {
+  #id
+}
+```
+
+```
+refuse-MER004.fg:5:3: error[MER004]: link to `B` in entity `A`: only an association carries links
+refuse-MER004.fg: refused (1 error)
+```
+
+`refuse-MER005.fg` — a cardinality not written as one of the four words:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+entity B {
+  #id
+}
+
+association R {
+  A 0,N
+  B 0,n
+}
+```
+
+```
+refuse-MER005.fg:12:5: error[MER005]: cardinality `0,N`: the cardinalities are `0,1`, `0,n`, `1,1` and `1,n`
+refuse-MER005.fg: refused (1 error)
+```
+
+`refuse-MER006.fg` — a link to an association:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+entity B {
+  #id
+}
+
+association R {
+  A 0,n
+  B 0,n
+}
+
+association S {
+  A 0,n
+  R 0,n
+}
+```
+
+```
+refuse-MER006.fg:18:3: error[MER006]: link to association `R`: a link names an entity
+refuse-MER006.fg: refused (1 error)
+```
+
+`refuse-MER007.fg` — an association with a single link:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+association R {
+  A 0,n
+}
+```
+
+```
+refuse-MER007.fg:7:13: error[MER007]: association `R` has 1 link: it needs two at least
+refuse-MER007.fg: refused (1 error)
+```
+
+`refuse-MER008.fg` — a link with no cardinality:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+entity B {
+  #id
+}
+
+association R {
+  A
+  B 0,n
+}
+```
+
+```
+refuse-MER008.fg:12:3: error[MER008]: link to entity `A` without its cardinality; a property of that name is written as a string
+refuse-MER008.fg: refused (1 error)
+```
+
+`refuse-MER009.fg` — an entity with no identifier:
+
+```
+@notation merise
+
+entity A {
+  nom
+}
+```
+
+```
+refuse-MER009.fg:3:8: error[MER009]: entity `A` has no identifier: one property at least starts with `#`
+refuse-MER009.fg: refused (1 error)
+```
+
+`refuse-MER010.fg` — an identifier in an association:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+entity B {
+  #id
+}
+
+association R {
+  #date
+  A 0,n
+  B 0,n
+}
+```
+
+```
+refuse-MER010.fg:12:3: error[MER010]: identifier `#date` in association `R`: an association has no identifier of its own
+refuse-MER010.fg: refused (1 error)
+```
+
+`refuse-MER011.fg` — a property given twice:
+
+```
+@notation merise
+
+entity A {
+  #id
+  nom
+  nom
+}
+```
+
+```
+refuse-MER011.fg:6:3: error[MER011]: property `nom` already given at 5:3
+refuse-MER011.fg: refused (1 error)
+```
+
+`refuse-MER012.fg` — a property with no name:
+
+```
+@notation merise
+
+entity A {
+  #id
+  ""
+}
+```
+
+```
+refuse-MER012.fg:5:3: error[MER012]: property with no name: an empty string, or `#` with nothing after it
+refuse-MER012.fg: refused (1 error)
+```
+
+`refuse-SRC015.fg` — a link to an identifier no element has, refused by the format's lookup:
+
+```
+@notation merise
+
+entity A {
+  #id
+}
+
+association R {
+  A 0,n
+  B 0,n
+}
+```
+
+```
+refuse-SRC015.fg:9:3: error[SRC015]: reference `B`: no element has this identifier
+refuse-SRC015.fg: refused (1 error)
+```
