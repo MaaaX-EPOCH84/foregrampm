@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ForegramPM — single project check: formatting, lints, tests, shell scripts,
-# WebAssembly build and source headers.
+# WebAssembly build, source headers and embedded font.
 # Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
@@ -67,6 +67,12 @@ headers() {
   return "$bad"
 }
 
+# fonts: the embedded font files are those of the release, byte for byte.
+fonts() {
+  need sha256sum || return 1
+  (cd crates/foregram-render/fonts && sha256sum --check --quiet --strict SHA256SUMS)
+}
+
 run "rustfmt" cargo fmt --check
 run "clippy" cargo clippy --workspace --all-targets -- -D warnings
 run "clippy, all features" cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -75,6 +81,7 @@ run "tests, all features" cargo test --workspace --all-features
 run "shellcheck" shell_scripts
 run "webassembly" scripts/wasm.sh
 run "headers" headers
+run "fonts" fonts
 
 echo
 status=0

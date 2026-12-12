@@ -36,6 +36,8 @@
 //!   [`Content`], [`Value`], [`Comment`]. Their fields are public, so that a
 //!   caller — an editor, a test — can build or rewrite a document by hand;
 //!   adding a field is therefore a change of the contract.
+//!   `Value::char_pos` finds where a character of a value stands in its
+//!   file, so that a later stage refuses it at its own column.
 //! - **Reading and writing**: `Document::parse`, which returns the document
 //!   or every refusal of the file, never a partial document;
 //!   `Document::to_text`, the canonical form; the limit [`NESTING_MAX`].

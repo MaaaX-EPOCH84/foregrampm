@@ -726,3 +726,65 @@ fn a_large_file_is_read_whole() {
     assert_eq!((last.pos.line, last.pos.col), (2 + 59_999 * 5, 1));
     assert_eq!(last.items.len(), 4);
 }
+
+/// The first value of the first content line of the first element.
+fn first_value(document: &Document) -> &Value {
+    match &document.elements[0].items[0] {
+        Item::Content(content) => &content.values[0],
+        other => panic!("not a content line: {other:?}"),
+    }
+}
+
+#[test]
+fn a_character_of_a_value_is_found_where_it_stands() {
+    // In a word, the characters follow one another.
+    let file = "entity A {\n  préñom\n}\n";
+    let document = read(file);
+    let value = first_value(&document);
+    for (index, col) in [(0, 3), (2, 5), (5, 8)] {
+        let pos = value.char_pos(file.as_bytes(), index);
+        assert_eq!((pos.line, pos.col), (2, col), "{index}");
+    }
+
+    // In a string: the quote first, then each escape as wide as written.
+    let file = "entity A {\n  x; \"a\\\"b\\u{e9}\\\\c\\td\u{301}\"\n}\n";
+    let document = read(file);
+    let Item::Content(content) = &document.elements[0].items[1] else {
+        panic!("not a content line");
+    };
+    let value = &content.values[0];
+    assert_eq!(value.text, "a\"b\u{e9}\\c\td\u{301}");
+    // `  x; "a\"b\u{e9}\\c\td◌́"`: the quote at 6.
+    for (index, col) in [
+        (0, 7),
+        (1, 8),
+        (2, 10),
+        (3, 11),
+        (4, 17),
+        (5, 19),
+        (6, 20),
+        (7, 22),
+        (8, 23),
+    ] {
+        let pos = value.char_pos(file.as_bytes(), index);
+        assert_eq!((pos.line, pos.col), (2, col), "{index}");
+    }
+
+    // The label of an element, after a byte order mark and on a CRLF file.
+    let file = "\u{feff}// c\r\nentity A \"Client 客户\" {}\r\n";
+    let document = read(file);
+    let label = document.elements[0].label.as_ref().unwrap();
+    let pos = label.char_pos(file.as_bytes(), 7);
+    assert_eq!((pos.line, pos.col), (2, 18));
+}
+
+#[test]
+fn a_rank_past_the_value_or_another_file_points_at_the_value() {
+    let file = "entity A {\n  \"ab\"\n}\n";
+    let document = read(file);
+    let value = first_value(&document);
+    assert_eq!(value.char_pos(file.as_bytes(), 2), value.pos);
+    assert_eq!(value.char_pos(b"entity A {}\n", 0), value.pos);
+    assert_eq!(value.char_pos(b"\xff", 0), value.pos);
+    assert_eq!(value.char_pos(file.as_bytes(), 1).col, value.pos.col + 2);
+}

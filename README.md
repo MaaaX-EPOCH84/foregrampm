@@ -81,7 +81,8 @@ are under [`corpus/bar/`](corpus/bar/README.md).
 Four product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
-feature), `foregram-source` (reader of the source format, lookup by
+feature; the embedded font, Lato 2.015, for the width of a text, the
+characters it draws and the subset a drawing embeds), `foregram-source` (reader of the source format, lookup by
 identifier, canonical form) and `foregram-merise` (the Merise notation,
 from a source document to a conceptual data model). The public surface of
 the first three is frozen from **version 0.1.0** on, that of
@@ -116,7 +117,8 @@ scripts/wasm.sh
 `scripts/check.sh` runs every check and prints one line per check: rustfmt,
 Clippy (default and all features, warnings denied), the tests (default and all
 features), ShellCheck on the tracked shell scripts, the WebAssembly build, and
-the copyright and SPDX header of every tracked `.rs`, `.sh` and `.java` file.
+the copyright and SPDX header of every tracked `.rs`, `.sh` and `.java` file,
+and the fingerprints of the embedded font files.
 It exits 0 when all pass and 1 otherwise; a missing tool or target counts as a
 failure.
 
@@ -127,5 +129,10 @@ scripts/check.sh
 ## Licence
 
 GPL v3 or later — see [LICENSE](LICENSE).
+
+The embedded font, Lato 2.015 by Łukasz Dziedzic, under
+`crates/foregram-render/fonts/`, is under the SIL Open Font License 1.1,
+with the Reserved Font Name "Lato" — see
+[OFL.txt](crates/foregram-render/fonts/OFL.txt).
 
 Maxime MARCONATO (MaaaX / EPOCH84)

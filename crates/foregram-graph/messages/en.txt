@@ -155,10 +155,15 @@ DRW001 = scale {scale} outside the range 1 to {max}
 DRW002 = image of {width} × {height} pixels exceeds {max} pixels
 DRW003 = PNG encoding failed: {error}
 
+# Embedded font: a text the drawing would show
+FNT001 = character {char} is not in the embedded font, Lato 2.015
+FNT001.combining = combining mark {char} cannot be placed without shaping: write the precomposed character
+
 # Internal errors: an invariant of the product broke, the file may be right
 INT001 = internal error, please report it: node "{id}" has no place in a layout taken as checked
 INT002 = internal error, please report it: port "{id}" of node "{node}" has no place in a layout taken as checked
 INT003 = internal error, please report it: edge "{id}" has no route in a layout taken as checked
+INT004 = internal error, please report it: the embedded font {font} cannot be read (table `{table}`)
 
 # Source format (.fg) reader
 SRC001 = invalid bytes: the text must be UTF-8

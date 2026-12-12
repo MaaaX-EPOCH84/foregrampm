@@ -4,7 +4,8 @@
 
 //! `foregram` reads the interchange format and, for `check` and `canon`,
 //! the source format of a diagram; `check` also reads a file under the
-//! notation it declares. Imports of third-party formats (GraphML, ELK, MCD)
+//! notation it declares, and refuses a character of a text to be drawn
+//! that the embedded font does not draw. Imports of third-party formats (GraphML, ELK, MCD)
 //! and the reference engines stay in the bench, whose output arrives here
 //! on standard input (`-`).
 //!
@@ -28,6 +29,7 @@ use foregram_graph::{
     Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Layout, Message, Metrics, file_report,
 };
 use foregram_merise::Cdm;
+use foregram_render::{Font, Weight};
 use foregram_source::{Document, Element, Item};
 
 /// Everything is valid.
@@ -271,28 +273,46 @@ fn validate(out: Out, graph_arg: &OsStr, layout_args: &[OsString]) -> u8 {
 /// Every file is read, even after a refusal.
 fn check(out: Out, args: &[OsString]) -> u8 {
     let mut status = VALID;
+    // Both weights cover the same characters: the regular one answers for both.
+    let font = Font::embedded(Weight::Regular);
     for arg in args {
         let Some(input) = load(out, arg, &mut status) else {
             continue;
         };
         match Document::parse(&input.bytes) {
             // `Document::parse` refuses any other notation (`SRC016`).
-            Ok(document) if document.notation() == Some("merise") => match Cdm::read(&document) {
-                Ok(cdm) => {
-                    let message = Message::new("cli.valid-merise")
-                        .text("path", &input.name)
-                        .msg(
-                            "entities",
-                            Message::count(cdm.entities.len(), "count.entity"),
-                        )
-                        .msg(
-                            "associations",
-                            Message::count(cdm.associations.len(), "count.association"),
-                        );
-                    out.said("valid", &input.name, message);
+            Ok(document) if document.notation() == Some("merise") => {
+                let font = match &font {
+                    Ok(font) => font,
+                    Err(fault) => {
+                        out.fault(&input.name, fault.clone(), &mut status);
+                        continue;
+                    }
+                };
+                let read = Cdm::read(&document);
+                let mut diags = match &read {
+                    Ok(_) => Vec::new(),
+                    Err(diags) => diags.clone(),
+                };
+                diags.extend(uncovered_text(font, &document, &input.bytes));
+                diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
+                match read {
+                    Ok(cdm) if diags.is_empty() => {
+                        let message = Message::new("cli.valid-merise")
+                            .text("path", &input.name)
+                            .msg(
+                                "entities",
+                                Message::count(cdm.entities.len(), "count.entity"),
+                            )
+                            .msg(
+                                "associations",
+                                Message::count(cdm.associations.len(), "count.association"),
+                            );
+                        out.said("valid", &input.name, message);
+                    }
+                    _ => out.refuse(&input.name, &diags, &mut status),
                 }
-                Err(diags) => out.refuse(&input.name, &diags, &mut status),
-            },
+            }
             Ok(document) => {
                 let message = Message::new("cli.valid-source")
                     .text("path", &input.name)
@@ -310,6 +330,30 @@ fn check(out: Out, args: &[OsString]) -> u8 {
         }
     }
     status
+}
+
+/// The characters the embedded font does not draw, in the texts a Merise
+/// drawing shows: the label of each entity and association, and each of
+/// their properties — a content line of one value. Identifiers, link
+/// targets and cardinalities are ASCII by their own rules. Each character
+/// is refused where it stands in the file.
+fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    for element in &document.elements {
+        if !matches!(element.kind.as_str(), "entity" | "association") {
+            continue;
+        }
+        let properties = element.items.iter().filter_map(|item| match item {
+            Item::Content(content) if content.values.len() == 1 => content.values.first(),
+            Item::Content(_) | Item::Attribute(_) | Item::Element(_) => None,
+        });
+        for value in element.label.iter().chain(properties) {
+            for missing in font.uncovered(&value.text) {
+                diags.push(missing.diagnostic(value.char_pos(file, missing.index)));
+            }
+        }
+    }
+    diags
 }
 
 /// The elements, at every depth.

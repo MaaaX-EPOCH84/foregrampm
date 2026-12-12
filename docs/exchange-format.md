@@ -323,6 +323,7 @@ family was once a single letter; the numbers did not change:
 | `M` | `MCD` | conceptual data model import |
 | `R` | `REF` | reference engines |
 | `V` | `DRW` | rendering (drawing) |
+| — | `FNT` | embedded font, new with the text of diagrams |
 | — | `INT` | internal errors, new with the three-letter families |
 
 The source format has its own family, `SRC`, formerly `T`, documented
@@ -879,6 +880,70 @@ every machine.
 | DRW002 | Image larger than 50,000,000 pixels |
 | DRW003 | PNG encoder failure |
 
+## Embedded font
+
+The text of a diagram is measured, and will be drawn, with a font compiled
+into `foregram-render`: **Lato 2.015**, Regular and Bold, as released at
+`https://www.latofonts.com/files/Lato2OFL.zip` (version string `Version
+2.015; 2015-08-06`). The two files lie unmodified under
+`crates/foregram-render/fonts/`, with their licence, `OFL.txt`, and
+their fingerprints, `SHA256SUMS`, which `scripts/check.sh` verifies:
+
+```
+bf1b8130069b44b9148eeece35e5423bedac49777ba746615b826b8276574a7b  Lato-Bold.ttf
+6f6940be0835c3ddec9199e5fc42be4cbc61ebcfd58c623fdf719366253f1780  Lato-Regular.ttf
+bac163b7ef3044511d80804165ff7ca3df6677da83ed32f21fa6c17041d6fa28  OFL.txt
+```
+
+No font of the machine is ever read: the same text gives the same widths
+everywhere.
+
+**Licence.** Lato is under the SIL Open Font License 1.1, with the
+Reserved Font Name "Lato". The fonts are bundled with the software as the
+licence allows. A drawing embeds a subset of a font inside the file
+itself; the licence's FAQ (1.11, 1.12) calls that embedding, to which the
+rules on modified versions do not apply.
+
+**Reading.** The reader is written here and reads only `head`, `hhea`,
+`maxp`, `hmtx`, `loca`, `glyf` and the Windows Unicode `cmap` (platform
+3, encoding 1, format 4), every glyph checked once as the font is read. A
+font that does not read is a fault of the build, `INT004`.
+
+**Width.** The width of a text on one line is the sum of the advances of
+its glyphs, in font units (2000 to the em), multiplied by the size and
+divided by 2000, rounded once, to the nearest, a half up, in hundredths of
+a pixel: `MEMBRE` at 13 px (`1300`) is 8570 units, `5571`. One
+character is one glyph: no kerning, no ligature, no mark placed by the
+font's layout tables. The ascent and the descent above and below the
+baseline are those of `hhea`, 1974 and 426 units.
+
+**Coverage.** A character is drawn when Lato maps it, which leaves out
+everything past U+FFFF, and when it is neither a control character —
+Lato maps U+0000 — nor a combining mark, general category `Mn` or `Me`,
+which only the layout tables could place over its letter: the
+precomposed letter is written instead, `é` rather than `e` followed by
+U+0301. Both weights draw the same 2027 characters. Every other character
+of a text to be drawn is refused, `FNT001`, at the line and column where
+it stands in the source file — in a string, after the escapes before it,
+counted as written. CJK ideographs and emoji are left to a later stage.
+
+**Subset.** A drawing embeds only the glyphs it uses: `.notdef` first,
+then the glyphs of its characters and the components of composite
+glyphs, in the order of the font, numbered again. The subset keeps `OS/2`,
+`cmap` (one format 4 table), `glyf`, `head`, `hhea`, `hmtx`, `loca`,
+`maxp`, `name` (copyright, names, version, trademark and licence) and
+`post` (format 3, no glyph names). The hinting — instructions, `fpgm`,
+`prep`, `cvt `, `gasp` — and the layout tables, `GSUB` and `GPOS`, are
+left out. Tables come sorted by tag, each on a four-byte boundary, with
+their checksums and the checksum adjustment of `head`: the same
+characters give the same bytes, whatever their order in the text.
+
+### Codes
+
+| Code | Refusal |
+|---|---|
+| FNT001 | Character of a text to be drawn that the embedded font does not draw: not mapped, a control character, or a combining mark |
+
 ## Internal errors
 
 The product never stops dead: a case it believes impossible is handled
@@ -889,11 +954,12 @@ internal error instead: a refusal of the family `INT`, without position,
 which the command line reports with exit code 3. The file may be right;
 what is wrong is the product, and the error asks to be reported.
 
-Today the only such invariant is a layout taken as checked that was not:
+Two such invariants are watched. A layout taken as checked that was not:
 `Metrics::measure`, `Scene::build`, `svg` and `png` take a layout that
 passed `Layout::check`, and refuse one that leaves something unplaced.
 The command line always checks first, so these never come out of it
-unless the check itself is at fault.
+unless the check itself is at fault. And the embedded font, compiled in,
+which reads or is a broken build.
 
 ### Codes
 
@@ -902,6 +968,7 @@ unless the check itself is at fault.
 | INT001 | A node has no place in a layout taken as checked |
 | INT002 | A port has no place in a layout taken as checked |
 | INT003 | An edge has no route in a layout taken as checked |
+| INT004 | The embedded font cannot be read |
 
 ## Board and report
 

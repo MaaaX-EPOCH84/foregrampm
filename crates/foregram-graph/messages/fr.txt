@@ -108,10 +108,15 @@ DRW001 = échelle {scale} hors de l'intervalle de 1 à {max}
 DRW002 = une image de {width} x {height} pixels dépasse {max} pixels
 DRW003 = échec de l'encodage PNG : {error}
 
+# Police embarquée : un texte que le dessin montrerait
+FNT001 = le caractère {char} n'est pas dans la police embarquée, Lato 2.015
+FNT001.combining = la marque combinante {char} ne se place pas sans mise en forme : écrire le caractère précomposé
+
 # Erreurs internes : un invariant du produit est rompu, le fichier peut être juste
 INT001 = erreur interne, à signaler : le nœud « {id} » n'a pas de place dans un placement tenu pour vérifié
 INT002 = erreur interne, à signaler : le port « {id} » du nœud « {node} » n'a pas de place dans un placement tenu pour vérifié
 INT003 = erreur interne, à signaler : le lien « {id} » n'a pas de tracé dans un placement tenu pour vérifié
+INT004 = erreur interne, à signaler : la police embarquée {font} est illisible (table `{table}`)
 
 # Lecteur du format source (.fg)
 SRC001 = octets invalides : le texte doit être en UTF-8

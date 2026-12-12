@@ -67,6 +67,60 @@ pub(crate) fn lex(text: &str) -> Lexed {
     lexer.out
 }
 
+impl crate::Value {
+    /// Position of the character of rank `index` of the text, counted in
+    /// characters from 0, in the file the value was read from, given as
+    /// its bytes. In a word, the characters follow one another; in a
+    /// string, the opening quote comes first and an escape spans what it
+    /// was written as (`\u{e9}`: six columns for one character). A file
+    /// other than the value's, or a rank past the text, gives the position
+    /// of the value.
+    pub fn char_pos(&self, file: &[u8], index: usize) -> Pos {
+        // fallback: a file or a rank that does not match the value points at the value itself
+        locate(file, self.pos, self.quoted, index).unwrap_or(self.pos)
+    }
+}
+
+/// Where the character of rank `index` of a value stands in its file.
+fn locate(file: &[u8], at: Pos, quoted: bool, index: usize) -> Option<Pos> {
+    // fallback: every step that does not match the value gives up, and the caller points at the value
+    let text = decode(file).ok()?;
+    let line = text
+        .split('\n')
+        .nth(usize::try_from(at.line).ok()?.checked_sub(1)?)?;
+    let skip = usize::try_from(at.col).ok()?.checked_sub(1)?;
+    let mut rest = line.chars().skip(skip).peekable();
+    let column = |chars: usize| {
+        Some(Pos {
+            line: at.line,
+            col: at.col.checked_add(u32::try_from(chars).ok()?)?,
+        })
+    };
+    if !quoted {
+        return column(index);
+    }
+    if rest.next()? != '"' {
+        return None;
+    }
+    // Columns taken so far, the quote included.
+    let mut taken = 1;
+    for _ in 0..index {
+        let width = match rest.next()? {
+            '\\' => match rest.next()? {
+                'u' => 2 + rest.by_ref().position(|c| c == '}')? + 1,
+                _ => 2,
+            },
+            '"' => return None,
+            _ => 1,
+        };
+        taken += width;
+    }
+    if rest.peek().is_none_or(|&c| c == '"') {
+        return None;
+    }
+    column(taken)
+}
+
 /// Position of the character that would follow `text`.
 fn end_of(text: &str) -> Pos {
     let mut pos = Pos { line: 1, col: 1 };

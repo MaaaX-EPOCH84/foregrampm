@@ -596,6 +596,78 @@ fn the_merise_documentation_shows_check_as_it_is() {
     }
 }
 
+/// The file of the section on `check` of the Merise notation that shows the
+/// embedded font at work.
+const FONT_CDM: &str =
+    "@notation merise\n\nentity CLIENT \"Client 客户\" {\n  #numéro\n  \"pre\\u{301}nom\"\n}\n";
+
+#[test]
+fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
+    let doc = std::fs::read_to_string(format!(
+        "{}/../../docs/merise.md",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    assert!(doc.contains(&format!("```\n{FONT_CDM}```")));
+    let dir = scratch("font");
+    let path = dir.join("font.fg");
+    std::fs::write(&path, FONT_CDM).unwrap();
+    let path = path.to_str().unwrap();
+    let (code, out, err) = run(&["check", path]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    let err = err.replace(path, "font.fg");
+    assert!(doc.contains(&format!("```\n{err}```")), "{err}");
+
+    // In French and as JSON: the same codes at the same places.
+    let (_, _, fr) = run_with(&["--lang", "fr", "check", "-"], FONT_CDM.as_bytes());
+    assert!(
+        fr.starts_with("<stdin>:3:23: erreur[FNT001]\u{a0}: le caractère U+5BA2 n'est pas dans la police embarquée, Lato 2.015\n"),
+        "{fr}"
+    );
+    let (_, out, _) = run_with(&["--json", "check", "-"], FONT_CDM.as_bytes());
+    let places: Vec<(String, String)> = objects(&out)
+        .iter()
+        .map(|o| {
+            (
+                string(o, "key"),
+                format!("{:?}", (field(o, "line"), field(o, "col"))),
+            )
+        })
+        .collect();
+    assert_eq!(places.len(), 3);
+    assert_eq!(places[0].0, "FNT001");
+    assert_eq!(places[2].0, "FNT001.combining");
+
+    // They come with the refusals of the notation, in the order of the file.
+    let mixed = "@notation merise\nassociation X \"✓\" { A 0,n }\nentity A \"日\" { #id }\n";
+    let (code, _, err) = run_with(&["check", "-"], mixed.as_bytes());
+    assert_eq!(code, 1);
+    let codes: Vec<&str> = err
+        .lines()
+        .filter_map(|l| l.split("error[").nth(1))
+        .map(|rest| &rest[..6])
+        .collect();
+    assert_eq!(codes, ["MER007", "FNT001", "FNT001"], "{err}");
+    assert!(
+        err.contains("<stdin>:2:16: error[FNT001]: character U+2713 "),
+        "{err}"
+    );
+
+    // Only the texts the drawing shows are checked: a link target is an
+    // identifier, refused by the format if unknown, not once more here; an
+    // attribute is not drawn; a file without notation is not drawn at all.
+    let (code, _, err) = run_with(
+        &["check", "-"],
+        "@notation merise\nentity A { #id; @note \"日\" }\nassociation R { A 0,n; \"日\" 1,1 }\n"
+            .as_bytes(),
+    );
+    assert_eq!(code, 1);
+    assert!(!err.contains("FNT"), "{err}");
+    assert!(err.contains("error[SRC015]"), "{err}");
+    let (code, _, _) = run_with(&["check", "-"], "entity A \"日\" { 本 }\n".as_bytes());
+    assert_eq!(code, 0);
+}
+
 // ----------------------------------------------------------------- metrics
 
 #[test]

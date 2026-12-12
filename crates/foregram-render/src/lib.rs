@@ -11,9 +11,15 @@
 //! integers; only its encoding comes from the `png` crate, behind the
 //! feature of the same name.
 //!
-//! No text: the exchange format carries none. Identifiers go into the
+//! No text yet: the exchange format carries none. Identifiers go into the
 //! `<title>` elements of the SVG, where they can be searched and show on
 //! hover.
+//!
+//! The text a diagram will show is measured with the embedded font, Lato
+//! 2.015 in two weights, compiled in as it was released (`fonts/`, under
+//! the SIL Open Font License): a [`Font`] gives the width of a text, refuses
+//! a character it does not draw ([`Uncovered`], `FNT001`), and writes the
+//! subset of itself that a drawing embeds.
 //!
 //! Like the graph library, this code touches no file, clock or environment,
 //! and uses integers only: the same input gives the same bytes on every
@@ -27,6 +33,10 @@
 //!
 //! - **Drawing**: [`svg`], and `png` with the feature of the same name, bounded by
 //!   [`SCALE_MAX`] and [`PIXELS_MAX`]; [`Style`] for the look.
+//! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`;
+//!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
+//!   pixel, `Font::uncovered` and [`Uncovered`] for the characters it does
+//!   not draw, `Font::subset` for the font a drawing embeds.
 //! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`] — what the two
 //!   outputs draw, exposed so that a caller can render it another way
 //!   (a canvas, for instance) and still show the same thing.
@@ -38,12 +48,14 @@
 
 #![deny(missing_docs)]
 
+mod font;
 mod scene;
 mod svg;
 
 #[cfg(feature = "png")]
 mod raster;
 
+pub use font::{Font, Uncovered, Weight};
 pub use scene::{Class, Item, Scene, Shape, Style};
 
 use foregram_graph::{Diagnostic, Graph, Layout};

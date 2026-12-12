@@ -532,9 +532,10 @@ fn doc_named(name: &str) -> String {
 }
 
 /// The code families of the exchange format, its imports, its engines, its
-/// rendering and the internal errors, documented in `exchange-format.md`.
+/// rendering, its embedded font and the internal errors, documented in
+/// `exchange-format.md`.
 const EXCHANGE: &[&str] = &[
-    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT",
+    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "FNT", "INT",
 ];
 /// The code family of the source format, documented in `source-format.md`.
 const SOURCE: &[&str] = &["SRC"];
@@ -542,7 +543,7 @@ const SOURCE: &[&str] = &["SRC"];
 const MERISE: &[&str] = &["MER"];
 /// Every family.
 const ALL: &[&str] = &[
-    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC", "MER",
+    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "FNT", "INT", "SRC", "MER",
 ];
 
 /// The rows of the tables of a documentation file.
@@ -604,12 +605,12 @@ fn the_documentation_lists_every_code_and_no_other() {
     // code of the source format listed here would be one too many.
     let documented = codes_in(&table_rows(&doc()), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 87);
+    assert_eq!(produced.len(), 89);
 
     // Each refusal the code can utter is provoked by at least one test:
     // those of this file, and those that follow the code in json.rs, in the
     // GraphML, ELK and MCD imports of the bench, in its reference engines,
-    // in the rendering and in the measures.
+    // in the rendering, its embedded font and the measures.
     let mut tests = String::new();
     for source in [
         "src/json.rs",
@@ -621,7 +622,9 @@ fn the_documentation_lists_every_code_and_no_other() {
         "../foregram-bench/src/engine/dot.rs",
         "../foregram-bench/src/engine/elk.rs",
         "../foregram-render/src/raster.rs",
+        "../foregram-render/src/font.rs",
         "../foregram-render/tests/render.rs",
+        "../foregram-render/tests/font.rs",
     ] {
         let path = format!("{}/{source}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path} : {e}"));

@@ -371,6 +371,7 @@ fn every_catalogue_entry_is_reached_and_none_is_dead() {
         "foregram-bench/src/engine/fit.rs",
         "foregram-bench/src/board.rs",
         "foregram-render/src/lib.rs",
+        "foregram-render/src/font.rs",
         "foregram-render/src/scene.rs",
         "foregram-render/src/svg.rs",
         "foregram-render/src/raster.rs",
@@ -438,7 +439,7 @@ fn bench_only(key: &str) -> bool {
 
 /// Every code family, three capital letters each.
 const FAMILIES: &[&str] = &[
-    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "INT", "SRC", "MER",
+    "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "FNT", "INT", "SRC", "MER",
 ];
 /// The families of the bench's imports and reference engines.
 const BENCH: &[&str] = &["GML", "ELK", "MCD", "REF"];

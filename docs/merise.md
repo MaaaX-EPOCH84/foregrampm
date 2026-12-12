@@ -353,6 +353,32 @@ file, read from the standard input:
 {"kind": "diagnostic", "file": "<stdin>", "code": "MER010", "line": 8, "col": 3, "key": "MER010", "args": {"name": "date", "id": "PRET"}, "text": "identifier `#date` in association `PRET`: an association has no identifier of its own"}
 ```
 
+Every text the drawing will show — the label of an entity or an
+association, and each property — is also checked against the embedded
+font, Lato 2.015, described with the [rendering](exchange-format.md#embedded-font).
+Identifiers, link targets and cardinalities are ASCII by their own rules.
+A character the font does not draw is refused with `FNT001`, at the
+column where it stands, the escapes of a string counted as written; a
+combining mark is refused too, the precomposed letter being the way to
+write it. These refusals come with those of the notation, in the order
+of the file. For a file `font.fg`:
+
+```
+@notation merise
+
+entity CLIENT "Client 客户" {
+  #numéro
+  "pre\u{301}nom"
+}
+```
+
+```
+font.fg:3:23: error[FNT001]: character U+5BA2 is not in the embedded font, Lato 2.015
+font.fg:3:24: error[FNT001]: character U+6237 is not in the embedded font, Lato 2.015
+font.fg:5:7: error[FNT001]: combining mark U+0301 cannot be placed without shaping: write the precomposed character
+font.fg: refused (3 errors)
+```
+
 ## Examples
 
 The four conceptual data models of the in-house corpus, under
