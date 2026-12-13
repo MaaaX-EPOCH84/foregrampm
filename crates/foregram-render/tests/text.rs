@@ -1,0 +1,292 @@
+// ForegramPM — tests of the text in the rendering: SVG and PNG golden files, glyphs placed as measured.
+// Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// A failing test must stop dead: the product's rules do not apply here.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+use foregram_graph::{Point, Rect};
+use foregram_render::{Class, Font, Item, Scene, Shape, Style, Text, Weight};
+
+/// A golden file of this folder.
+fn golden(name: &str) -> Vec<u8> {
+    let path = format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path} : {e}"))
+}
+
+/// Decodes a PNG: dimensions and grey pixels.
+fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+    let decoder = ::png::Decoder::new(std::io::Cursor::new(bytes));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buffer).unwrap();
+    assert_eq!(info.color_type, ::png::ColorType::Grayscale);
+    buffer.truncate(info.buffer_size());
+    (info.width, info.height, buffer)
+}
+
+/// A text item.
+fn text(x: i64, y: i64, size: i64, weight: Weight, text: &str) -> Item {
+    Item {
+        class: Class::Text,
+        shape: Shape::Text(Text {
+            origin: Point { x, y },
+            size,
+            weight,
+            text: text.to_string(),
+        }),
+        title: None,
+    }
+}
+
+/// A scene of an entity box and its texts: both weights, escapes, spaces
+/// kept, composite glyphs, and two texts that are not drawn.
+fn scene() -> Scene {
+    let view = Rect {
+        x: 0,
+        y: 0,
+        width: 24000,
+        height: 9000,
+    };
+    Scene {
+        title: "text".to_string(),
+        view,
+        items: vec![
+            Item {
+                class: Class::Sheet,
+                shape: Shape::Rect(view),
+                title: None,
+            },
+            Item {
+                class: Class::Leaf,
+                shape: Shape::Rect(Rect {
+                    x: 1000,
+                    y: 1000,
+                    width: 14000,
+                    height: 7000,
+                }),
+                title: Some("MEMBRE".to_string()),
+            },
+            text(2000, 2700, 1300, Weight::Bold, "MEMBRE"),
+            text(2000, 4300, 1300, Weight::Regular, "#id_membre"),
+            text(2000, 5900, 1300, Weight::Regular, "Prénom & nom <x>"),
+            text(2000, 7500, 1300, Weight::Regular, "  Œuvre «  Ǻ  »"),
+            text(16000, 3000, 2400, Weight::Regular, "0,n"),
+            text(16000, 6000, 0, Weight::Regular, "invisible"),
+            text(16000, 6000, 1300, Weight::Bold, ""),
+        ],
+    }
+}
+
+#[test]
+fn the_text_scene_renders_to_the_golden_svg_and_png() {
+    let style = Style::default();
+    let svg = scene().svg(&style).unwrap();
+    assert_eq!(svg.as_bytes(), golden("text.svg"));
+    assert_eq!(svg, scene().svg(&style).unwrap());
+    // The PNG is compared by its pixels: the bytes of the encoding are the
+    // `png` crate's business.
+    let png = scene().png(&style, 2).unwrap();
+    assert_eq!(decode(&png), decode(&golden("text.png")));
+    assert_eq!(png, scene().png(&style, 2).unwrap());
+}
+
+#[test]
+fn the_svg_keeps_the_texts_searchable_and_embeds_one_subset_per_weight() {
+    let svg = scene().svg(&Style::default()).unwrap();
+    // Each drawn text is a `<text>` holding its characters, escaped, spaces
+    // kept; the empty one and the one of size zero are not written.
+    for line in [
+        "<text class=\"text\" x=\"20\" y=\"27\" font-size=\"13\" font-weight=\"700\" xml:space=\"preserve\">MEMBRE</text>",
+        "<text class=\"text\" x=\"20\" y=\"59\" font-size=\"13\" xml:space=\"preserve\">Prénom &amp; nom &lt;x&gt;</text>",
+        "<text class=\"text\" x=\"20\" y=\"75\" font-size=\"13\" xml:space=\"preserve\">  Œuvre «  Ǻ  »</text>",
+    ] {
+        assert!(svg.lines().any(|l| l == line), "{line}");
+    }
+    assert_eq!(svg.matches("<text").count(), 5);
+    assert!(!svg.contains("invisible"));
+    assert!(svg.contains(
+        ".text{fill:#333333;font-family:\"Lato\",sans-serif;font-kerning:none;font-variant-ligatures:none}"
+    ));
+    // One face per weight, carrying exactly the subset of the characters of
+    // that weight.
+    let faces: Vec<&str> = svg
+        .lines()
+        .filter(|l| l.starts_with("@font-face"))
+        .collect();
+    assert_eq!(faces.len(), 2);
+    for (face, (weight, number, chars)) in faces.iter().zip([
+        (
+            Weight::Regular,
+            400,
+            "#id_membrePrénom & nom <x>  Œuvre «  Ǻ  »0,n",
+        ),
+        (Weight::Bold, 700, "MEMBRE"),
+    ]) {
+        let head = format!(
+            "@font-face{{font-family:\"Lato\";font-weight:{number};src:url(data:font/ttf;base64,"
+        );
+        let data = face
+            .strip_prefix(&head)
+            .and_then(|f| f.strip_suffix(") format(\"truetype\")}"))
+            .unwrap();
+        let subset = Font::embedded(weight).unwrap().subset(chars).unwrap();
+        assert_eq!(unbase64(data), subset, "{weight:?}");
+    }
+}
+
+#[test]
+fn a_scene_without_a_drawn_text_carries_no_font() {
+    let mut scene = scene();
+    scene.items.retain(|item| match &item.shape {
+        Shape::Text(text) => text.size <= 0 || text.text.is_empty(),
+        _ => true,
+    });
+    let svg = scene.svg(&Style::default()).unwrap();
+    assert!(!svg.contains("@font-face") && !svg.contains(".text{") && !svg.contains("<text"));
+    // One weight only: one face.
+    scene
+        .items
+        .push(text(1000, 2000, 1300, Weight::Regular, "a"));
+    let svg = scene.svg(&Style::default()).unwrap();
+    assert_eq!(svg.matches("@font-face").count(), 1);
+    assert!(svg.contains("font-weight:400;"));
+}
+
+/// The scene of one sheet and the given texts, 30 × 6 px.
+fn texts(items: Vec<Item>) -> Scene {
+    let view = Rect {
+        x: 0,
+        y: 0,
+        width: 13000,
+        height: 3000,
+    };
+    let mut all = vec![Item {
+        class: Class::Sheet,
+        shape: Shape::Rect(view),
+        title: None,
+    }];
+    all.extend(items);
+    Scene {
+        title: "t".to_string(),
+        view,
+        items: all,
+    }
+}
+
+#[test]
+fn a_text_ends_where_its_width_says() {
+    // At 20 px, 2000 hundredths for 2000 font units: a pen position falls on
+    // a whole hundredth, so a text cut in two at its measured width draws
+    // the same pixels as the whole.
+    let style = Style::default();
+    let bold = Font::embedded(Weight::Bold).unwrap();
+    let width = bold.width("MEMBRE", 2000).unwrap();
+    let whole = texts(vec![text(500, 2200, 2000, Weight::Bold, "MEMBRE|")]);
+    let cut = texts(vec![
+        text(500, 2200, 2000, Weight::Bold, "MEMBRE"),
+        text(500 + width, 2200, 2000, Weight::Bold, "|"),
+    ]);
+    let whole = decode(&whole.png(&style, 4).unwrap());
+    assert_eq!(whole, decode(&cut.png(&style, 4).unwrap()));
+    // And the ink of the text alone stops before its width: the last
+    // glyph's right side bearing is blank.
+    let (w, h, pixels) = decode(
+        &texts(vec![text(500, 2200, 2000, Weight::Bold, "MEMBRE")])
+            .png(&style, 4)
+            .unwrap(),
+    );
+    let last_ink = (0..w)
+        .filter(|&x| (0..h).any(|y| pixels[(y * w + x) as usize] < 255))
+        .max()
+        .unwrap();
+    let end = (500 + width) * 4 / 100;
+    assert!(i64::from(last_ink) < end, "{last_ink} {end}");
+    assert!(i64::from(last_ink) > end - 12, "{last_ink} {end}");
+}
+
+/// The first and last rows of a text's ink, in pixels at scale 4.
+fn rows(text: Item) -> (i64, i64) {
+    let (w, h, pixels) = decode(&texts(vec![text]).png(&Style::default(), 4).unwrap());
+    let rows: Vec<u32> = (0..h)
+        .filter(|&y| (0..w).any(|x| pixels[(y * w + x) as usize] < 255))
+        .collect();
+    (i64::from(rows[0]), i64::from(*rows.last().unwrap()) + 1)
+}
+
+#[test]
+fn the_glyphs_stand_between_the_ascent_and_the_descent() {
+    let font = Font::embedded(Weight::Regular).unwrap();
+    let (base, size) = (2000, 1300);
+    let (top, bottom) = rows(text(500, base, size, Weight::Regular, "ÉÂg|"));
+    assert!(top * 100 >= (base - font.ascent(size)) * 4, "{top}");
+    assert!(bottom * 100 <= (base + font.descent(size)) * 4, "{bottom}");
+    // The accents reach above the capitals, `g` well below the baseline.
+    assert!(top * 100 < (base - size * 3 / 4) * 4);
+    assert!(bottom * 100 > (base + size / 10) * 4);
+    // But a capital with two stacked marks goes past the ascent of `hhea`:
+    // a box sized from the ascent alone would cut it.
+    let (top, _) = rows(text(500, base, size, Weight::Regular, "Ǻ"));
+    assert!(top * 100 < (base - font.ascent(size)) * 4, "{top}");
+}
+
+#[test]
+fn bold_and_regular_draw_differently() {
+    let style = Style::default();
+    let regular = texts(vec![text(500, 2200, 1300, Weight::Regular, "MEMBRE")]);
+    let bold = texts(vec![text(500, 2200, 1300, Weight::Bold, "MEMBRE")]);
+    let ink = |scene: &Scene| {
+        decode(&scene.png(&style, 1).unwrap())
+            .2
+            .iter()
+            .map(|&p| u64::from(255 - p))
+            .sum::<u64>()
+    };
+    assert!(ink(&bold) > ink(&regular) * 11 / 10);
+}
+
+#[test]
+fn a_character_the_font_does_not_draw_is_refused_without_a_position() {
+    let style = Style::default();
+    let scene = texts(vec![
+        text(500, 2200, 1300, Weight::Regular, "ok"),
+        text(500, 2200, 1300, Weight::Bold, "x中"),
+        text(500, 2200, 1300, Weight::Regular, "😀"),
+    ]);
+    for fault in [
+        scene.svg(&style).unwrap_err(),
+        scene.png(&style, 1).unwrap_err(),
+    ] {
+        assert_eq!(fault.code, "FNT001");
+        assert!(fault.pos.is_none());
+        assert_eq!(
+            fault.text(),
+            "character U+4E2D is not in the embedded font, Lato 2.015"
+        );
+    }
+    // A text that is not drawn is not judged.
+    let scene = texts(vec![text(500, 2200, 0, Weight::Regular, "中")]);
+    assert!(scene.svg(&style).is_ok());
+}
+
+/// Base 64 back to bytes, standard alphabet, padded.
+fn unbase64(text: &str) -> Vec<u8> {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    assert_eq!(text.len() % 4, 0);
+    let mut out = Vec::new();
+    for chunk in text.as_bytes().chunks(4) {
+        let pad = chunk.iter().filter(|&&c| c == b'=').count();
+        let mut n: u32 = 0;
+        for &c in chunk {
+            let v = if c == b'=' {
+                0
+            } else {
+                alphabet.iter().position(|&a| a == c).unwrap() as u32
+            };
+            n = n << 6 | v;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend(&bytes[..3 - pad]);
+    }
+    out
+}

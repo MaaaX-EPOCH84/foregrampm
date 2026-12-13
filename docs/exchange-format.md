@@ -844,7 +844,9 @@ check is refused, not drawn.
 | label | A dashed 0.5 px rectangle, empty: the format carries no text |
 | port | A hollow square of 4 px centred on the anchor, or the port's own box when the graph gives one: filled with the sheet's white and outlined with a thin dark border, 0.5 px, so it stands out from the node border and the edge end |
 
-No text is drawn, since the graph carries none. In the SVG, every node, edge
+A layout is drawn without text, since the graph carries none; a scene that
+a caller builds may carry texts, drawn as told under **Text** below. In the
+SVG, every node, edge
 and port carries its identifier in a `<title>`, shown on hover and found by
 a search; the drawing's own title is the graph name and the engine.
 
@@ -872,6 +874,36 @@ pixels is refused. Only the encoding — chunks, CRC, deflate — comes from the
 `png` crate, at a pinned version, so the same layout gives the same bytes on
 every machine.
 
+**Text.** The library draws a scene as well as a layout (`Scene::svg`,
+`Scene::png`), and a scene may hold texts, class `text`, each on one line
+in the embedded font (see « Embedded font »): the start of its baseline,
+its size — the em — and its weight, in hundredths of a pixel like the rest.
+A text runs from that point to the right, and only so: to centre it, the
+caller measures it first, so that neither output depends on the viewer's
+measure. A text of size zero or less, or empty, is not drawn. Its
+characters are checked before anything is drawn: one the font does not
+draw is refused, `FNT001`, without a position, the scene having none to
+give.
+
+- In the SVG, a text is a `<text>` holding its characters, escaped, which
+  a search finds: `x`, `y` and `font-size` in pixels, `font-weight="700"`
+  for the bold, `xml:space="preserve"` so that spaces keep the width they
+  were measured with. Each weight the texts use is embedded once, by an
+  `@font-face` of family `"Lato"` whose source is the subset of that
+  weight holding exactly the characters of its texts, as TrueType in base
+  64. The rule of the class sets the ink and falls back on `sans-serif`
+  for a viewer that ignores an embedded font, kerning and ligatures off
+  for such a fallback; the subset has no table for either. A scene with no
+  drawn text carries neither font nor text rule: the SVG of a layout is
+  unchanged by the texts.
+- In the PNG, a text is the outlines of its glyphs, filled in the ink by
+  the same rasteriser, as one shape by the non-zero winding rule: each
+  glyph set at its pen position, the advances summed as for its width,
+  each quadratic arc of TrueType cut into 16 straight steps, every point
+  rounded once, from font units, to the nearest hundredth. No hinting.
+  The last glyph's ink therefore ends within the measured width, and a
+  text cut in two at the width of its first part draws the same pixels.
+
 ### Codes
 
 | Code | Refusal |
@@ -882,7 +914,7 @@ every machine.
 
 ## Embedded font
 
-The text of a diagram is measured, and will be drawn, with a font compiled
+The text of a diagram is measured and drawn with a font compiled
 into `foregram-render`: **Lato 2.015**, Regular and Bold, as released at
 `https://www.latofonts.com/files/Lato2OFL.zip` (version string `Version
 2.015; 2015-08-06`). The two files lie unmodified under
@@ -906,8 +938,12 @@ rules on modified versions do not apply.
 
 **Reading.** The reader is written here and reads only `head`, `hhea`,
 `maxp`, `hmtx`, `loca`, `glyf` and the Windows Unicode `cmap` (platform
-3, encoding 1, format 4), every glyph checked once as the font is read. A
-font that does not read is a fault of the build, `INT004`.
+3, encoding 1, format 4), every glyph checked once as the font is read,
+its outline included: the components of a composite glyph are placed by
+their offset and, where Lato uses it, a scale per axis; point matching, a
+single scale, a full matrix and a transformed offset, which Lato never
+uses, are not read. A font that does not read is a fault of the build,
+`INT004`.
 
 **Width.** The width of a text on one line is the sum of the advances of
 its glyphs, in font units (2000 to the em), multiplied by the size and
@@ -915,7 +951,8 @@ divided by 2000, rounded once, to the nearest, a half up, in hundredths of
 a pixel: `MEMBRE` at 13 px (`1300`) is 8570 units, `5571`. One
 character is one glyph: no kerning, no ligature, no mark placed by the
 font's layout tables. The ascent and the descent above and below the
-baseline are those of `hhea`, 1974 and 426 units.
+baseline are those of `hhea`, 1974 and 426 units; a few glyphs go past
+them, such as a capital with two stacked marks (`Ǻ`, near 2115 units).
 
 **Coverage.** A character is drawn when Lato maps it, which leaves out
 everything past U+FFFF, and when it is neither a control character —

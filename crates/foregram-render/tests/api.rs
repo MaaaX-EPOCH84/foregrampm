@@ -21,6 +21,7 @@ const SURFACE: &[&str] = &[
     "Scene",
     "Shape",
     "Style",
+    "Text",
     "Uncovered",
     "Weight",
     "png",

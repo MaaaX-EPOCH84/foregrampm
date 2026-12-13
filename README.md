@@ -82,7 +82,8 @@ Four product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
 feature; the embedded font, Lato 2.015, for the width of a text, the
-characters it draws and the subset a drawing embeds), `foregram-source` (reader of the source format, lookup by
+characters it draws, the subset an SVG embeds and the outlines a PNG
+fills), `foregram-source` (reader of the source format, lookup by
 identifier, canonical form) and `foregram-merise` (the Merise notation,
 from a source document to a conceptual data model). The public surface of
 the first three is frozen from **version 0.1.0** on, that of

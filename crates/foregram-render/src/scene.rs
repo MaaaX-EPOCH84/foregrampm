@@ -2,9 +2,14 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+
 use foregram_graph::{
     Diagnostic, Graph, Layout, Message, Point, Pos, Rect, Segment, extent, polyline,
 };
+
+use crate::font::{Font, Weight};
 
 /// The neutral look: greys and thicknesses, the same for all engines. Greys
 /// run from 0 (black) to 255 (white); lengths are in hundredths of a pixel.
@@ -73,6 +78,8 @@ pub enum Class {
     Label,
     /// A port: a hollow square, or its box, filled with the sheet color.
     Port,
+    /// A text, in the ink, in the embedded font.
+    Text,
 }
 
 impl Class {
@@ -86,6 +93,7 @@ impl Class {
             Class::Arrow => "arrow",
             Class::Label => "label",
             Class::Port => "port",
+            Class::Text => "text",
         }
     }
 }
@@ -99,6 +107,33 @@ pub enum Shape {
     Route(Vec<Segment>),
     /// A filled polygon.
     Polygon(Vec<Point>),
+    /// A text on one line.
+    Text(Text),
+}
+
+/// A text on one line, in the embedded font, set from the start of its
+/// baseline towards the right; to centre it, the caller measures it first
+/// with `Font::width`, so that no output depends on the viewer's measure.
+/// One character is one glyph, the pen moving by the advances alone: the
+/// text ends exactly where `Font::width` says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Text {
+    /// The start of the baseline, in absolute hundredths of a pixel.
+    pub origin: Point,
+    /// The size of the font, the em, in hundredths of a pixel. A text of size
+    /// zero or less, or empty, is not drawn.
+    pub size: i64,
+    /// The weight of the font.
+    pub weight: Weight,
+    /// The characters, every one drawn by the embedded font.
+    pub text: String,
+}
+
+impl Text {
+    /// Whether the text shows anything.
+    pub(crate) fn drawn(&self) -> bool {
+        self.size > 0 && !self.text.is_empty()
+    }
 }
 
 /// A drawn element, with the identifier it has in the graph.
@@ -109,7 +144,7 @@ pub struct Item {
     /// The geometry of the item.
     pub shape: Shape,
     /// Identifier in the graph, shown as a tooltip; `None` for the sheet,
-    /// arrowheads and labels.
+    /// arrowheads, labels and texts.
     pub title: Option<String>,
 }
 
@@ -232,6 +267,50 @@ impl Scene {
             items,
         })
     }
+
+    /// The SVG of the scene, hundredths of a pixel converted to pixels. Its
+    /// texts are kept as `<text>`, which a search finds, with the subset of
+    /// each weight they use embedded. A character the font does not draw is
+    /// refused, `FNT001`, without a position: the scene has none to give.
+    pub fn svg(&self, style: &Style) -> Result<String, Diagnostic> {
+        crate::svg::write(self, style, &fonts(self)?)
+    }
+
+    /// The PNG of the scene, in greyscale, at `scale` pixels per pixel of
+    /// the drawing, its texts drawn from the outlines of the font. Refuses
+    /// a scale outside 1 to `SCALE_MAX` (DRW001), an image of more than
+    /// `PIXELS_MAX` pixels (DRW002), and a character the font does not draw
+    /// (FNT001, without a position).
+    #[cfg(feature = "png")]
+    pub fn png(&self, style: &Style, scale: i64) -> Result<Vec<u8>, Diagnostic> {
+        crate::raster::render(self, style, scale, &fonts(self)?)
+    }
+
+    /// The texts the scene draws, in drawing order.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &Text> {
+        self.items.iter().filter_map(|item| match &item.shape {
+            Shape::Text(text) if text.drawn() => Some(text),
+            _ => None,
+        })
+    }
+}
+
+/// The weights of the font the scene's texts use, read, every character
+/// checked: the first one the font does not draw, in drawing order, is
+/// refused.
+pub(crate) fn fonts(scene: &Scene) -> Result<BTreeMap<Weight, Font>, Diagnostic> {
+    let mut fonts: BTreeMap<Weight, Font> = BTreeMap::new();
+    for text in scene.texts() {
+        if let Entry::Vacant(entry) = fonts.entry(text.weight) {
+            entry.insert(Font::embedded(text.weight)?);
+        }
+        if let Some(font) = fonts.get(&text.weight)
+            && let Some(&uncovered) = font.uncovered(&text.text).first()
+        {
+            return Err(uncovered.diagnostic(Pos::NONE));
+        }
+    }
+    Ok(fonts)
 }
 
 /// An internal error: an invariant of a checked layout broke. It has no

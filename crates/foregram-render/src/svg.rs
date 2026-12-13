@@ -2,14 +2,24 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use foregram_graph::{Point, Rect, Segment};
+use std::collections::BTreeMap;
 
-use crate::scene::{Class, Scene, Shape, Style};
+use foregram_graph::{Diagnostic, Point, Pos, Rect, Segment};
+
+use crate::font::{Font, Weight};
+use crate::scene::{Class, Scene, Shape, Style, Text};
 
 /// The SVG of a scene: coordinates in pixels, written from hundredths of a
 /// pixel without going through a float; one stylesheet rule per class, which
 /// the bench can replace; a `<title>` on each element that has an identifier.
-pub(crate) fn write(scene: &Scene, style: &Style) -> String {
+/// The texts' fonts, `fonts`, read and their characters checked by the
+/// caller, are embedded as one subset per weight; a scene without text
+/// carries neither font nor text rule.
+pub(crate) fn write(
+    scene: &Scene,
+    style: &Style,
+    fonts: &BTreeMap<Weight, Font>,
+) -> Result<String, Diagnostic> {
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str(&format!(
@@ -22,8 +32,13 @@ pub(crate) fn write(scene: &Scene, style: &Style) -> String {
         px(scene.view.height)
     ));
     out.push_str(&format!("<title>{}</title>\n", escape(&scene.title)));
-    out.push_str(&stylesheet(style));
+    out.push_str(&stylesheet(style, &faces(scene, fonts)?));
     for item in &scene.items {
+        if let Shape::Text(text) = &item.shape
+            && !text.drawn()
+        {
+            continue;
+        }
         let class = item.class.name();
         let title = item
             .title
@@ -35,14 +50,66 @@ pub(crate) fn write(scene: &Scene, style: &Style) -> String {
             Shape::Polygon(points) => {
                 format!("<polygon class=\"{class}\" points=\"{}\"", list(points))
             }
+            Shape::Text(text) => text_attrs(text, class),
+        };
+        let content = match &item.shape {
+            Shape::Text(text) => escape(&text.text),
+            _ => String::new(),
         };
         match title {
-            Some(title) => out.push_str(&format!("{open}>{title}</{}>\n", tag(&item.shape))),
-            None => out.push_str(&format!("{open}/>\n")),
+            Some(title) => {
+                out.push_str(&format!("{open}>{title}{content}</{}>\n", tag(&item.shape)))
+            }
+            None if content.is_empty() => out.push_str(&format!("{open}/>\n")),
+            None => out.push_str(&format!("{open}>{content}</{}>\n", tag(&item.shape))),
         }
     }
     out.push_str("</svg>\n");
-    out
+    Ok(out)
+}
+
+/// The attributes of a text: the start of its baseline, its size, and its
+/// weight when bold. Spaces are kept as written, so that the text keeps the
+/// width it was measured with.
+fn text_attrs(text: &Text, class: &str) -> String {
+    let weight = match text.weight {
+        Weight::Regular => "",
+        Weight::Bold => " font-weight=\"700\"",
+    };
+    format!(
+        "<text class=\"{class}\" x=\"{}\" y=\"{}\" font-size=\"{}\"{weight} xml:space=\"preserve\"",
+        px(text.origin.x),
+        px(text.origin.y),
+        px(text.size)
+    )
+}
+
+/// The `@font-face` rules of the scene: one per weight its texts use, the
+/// subset of that weight holding their characters, in base 64.
+fn faces(scene: &Scene, fonts: &BTreeMap<Weight, Font>) -> Result<String, Diagnostic> {
+    let mut chars: BTreeMap<Weight, String> = BTreeMap::new();
+    for text in scene.texts() {
+        chars.entry(text.weight).or_default().push_str(&text.text);
+    }
+    let mut out = String::new();
+    for (weight, font) in fonts {
+        // fallback: the fonts were read for the weights of the texts, so each has its characters
+        let text = chars.get(weight).map_or("", String::as_str);
+        // The characters were checked with the fonts: a refusal here would
+        // still be told, without a position, as there.
+        let subset = font
+            .subset(text)
+            .map_err(|uncovered| uncovered.diagnostic(Pos::NONE))?;
+        let number = match weight {
+            Weight::Regular => 400,
+            Weight::Bold => 700,
+        };
+        out.push_str(&format!(
+            "@font-face{{font-family:\"Lato\";font-weight:{number};src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
+            base64(&subset)
+        ));
+    }
+    Ok(out)
 }
 
 fn tag(shape: &Shape) -> &'static str {
@@ -50,6 +117,7 @@ fn tag(shape: &Shape) -> &'static str {
         Shape::Rect(_) => "rect",
         Shape::Route(_) => "path",
         Shape::Polygon(_) => "polygon",
+        Shape::Text(_) => "text",
     }
 }
 
@@ -63,8 +131,10 @@ fn rect_attrs(rect: Rect, class: &str) -> String {
     )
 }
 
-/// The stylesheet: one rule per class, the values coming from the style.
-fn stylesheet(style: &Style) -> String {
+/// The stylesheet: the font faces, then one rule per class, the values
+/// coming from the style; the rule of the texts only when there are fonts,
+/// hence texts.
+fn stylesheet(style: &Style, faces: &str) -> String {
     let rules = [
         (Class::Sheet, format!("fill:{}", gray(style.sheet))),
         (
@@ -114,10 +184,46 @@ fn stylesheet(style: &Style) -> String {
         ),
     ];
     let mut out = String::from("<style>\n");
+    out.push_str(faces);
     for (class, rule) in rules {
         out.push_str(&format!(".{}{{{rule}}}\n", class.name()));
     }
+    if !faces.is_empty() {
+        // A font the viewer substitutes for the embedded one, when it ignores
+        // it, is kept from kerning and ligatures: the embedded subset has no
+        // table for either.
+        out.push_str(&format!(
+            ".{}{{fill:{};font-family:\"Lato\",sans-serif;font-kerning:none;font-variant-ligatures:none}}\n",
+            Class::Text.name(),
+            gray(style.ink)
+        ));
+    }
     out.push_str("</style>\n");
+    out
+}
+
+/// Bytes in base 64, standard alphabet, padded.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let mut word = [0u8; 3];
+        for (w, b) in word.iter_mut().zip(chunk) {
+            *w = *b;
+        }
+        let n = u32::from(word[0]) << 16 | u32::from(word[1]) << 8 | u32::from(word[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                let six = (n >> (18 - 6 * i)) & 0x3F;
+                // fallback: six bits always index the 64-letter alphabet
+                out.push(char::from(
+                    ALPHABET.get(six as usize).copied().unwrap_or(b'A'),
+                ));
+            } else {
+                out.push('=');
+            }
+        }
+    }
     out
 }
 
@@ -201,6 +307,16 @@ mod tests {
         assert_eq!(px(1234), "12.34");
         assert_eq!(px(1230), "12.3");
         assert_eq!(px(i64::MIN), "-92233720368547758.08");
+    }
+
+    #[test]
+    fn base64_follows_the_standard_alphabet_and_pads() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foob"), "Zm9vYg==");
+        assert_eq!(base64(&[0xFB, 0xFF, 0xBF]), "+/+/");
     }
 
     #[test]

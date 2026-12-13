@@ -188,8 +188,102 @@ impl Font {
             // A glyph index always fits: `glyphs` came from a 16-bit field.
             let glyph = u16::try_from(glyph).map_err(|_| "maxp")?;
             font.outline(glyph, &BTreeMap::new(), true).ok_or("glyf")?;
+            font.contours(glyph, 0).ok_or("glyf")?;
         }
         Ok(font)
+    }
+
+    /// The units of the font's em square: 2000 for Lato.
+    #[cfg(feature = "png")]
+    pub(crate) fn units_per_em(&self) -> i64 {
+        self.units_per_em
+    }
+
+    /// The glyphs of a text on one line, each with the pen position where it
+    /// starts, in font units from the start of the text; or the first
+    /// character the font does not draw. The pen moves by the advances
+    /// alone, as [`Font::width`] sums them.
+    #[cfg(feature = "png")]
+    pub(crate) fn pens(&self, text: &str) -> Result<Vec<(i64, u16)>, Uncovered> {
+        let mut pen: i64 = 0;
+        let mut out = Vec::new();
+        for (_, glyph) in self.glyphs(text)? {
+            out.push((pen, glyph));
+            // fallback: every glyph of the map has metrics, checked when the font was read
+            let advance = self.metrics.get(usize::from(glyph)).map_or(0, |m| m.0);
+            // fallback: a sum past i64 would need a text of 10^14 characters
+            pen = pen.saturating_add(i64::from(advance));
+        }
+        Ok(out)
+    }
+
+    /// The contours of a glyph, in font units with y pointing up, each a
+    /// list of points on (`true`) or off the curve, quadratic as TrueType
+    /// draws them; the components of a composite glyph placed. Checked for
+    /// every glyph when the font is read; `None` for a broken one.
+    pub(crate) fn contours(&self, glyph: u16, depth: u8) -> Option<Vec<Contour>> {
+        // A composite nests composites; a loop in the font would never end.
+        if depth > 8 {
+            return None;
+        }
+        let data = self.glyph_data(glyph)?;
+        if data.is_empty() {
+            return Some(Vec::new());
+        }
+        let contours = i16_at(data, 0)?;
+        if contours >= 0 {
+            return simple_contours(data, usize::from(contours.unsigned_abs()));
+        }
+        let mut out = Vec::new();
+        let mut at = 10;
+        loop {
+            let flags = u16_at(data, at)?;
+            let part = u16_at(data, at + 2)?;
+            at += 4;
+            if flags & ARGS_ARE_XY_VALUES == 0 {
+                return None;
+            }
+            let (dx, dy) = if flags & ARGS_ARE_WORDS != 0 {
+                let d = (i16_at(data, at)?, i16_at(data, at + 2)?);
+                at += 4;
+                (i64::from(d.0), i64::from(d.1))
+            } else {
+                let d = (
+                    i8::from_be_bytes([*data.get(at)?]),
+                    i8::from_be_bytes([*data.get(at + 1)?]),
+                );
+                at += 2;
+                (i64::from(d.0), i64::from(d.1))
+            };
+            // Point matching, a single scale, a full matrix or an offset
+            // transformed with the component: Lato never uses them, and they
+            // are not read. A scale per axis it uses, in 2.14 fixed point.
+            if flags & (HAVE_SCALE | HAVE_TWO_BY_TWO | SCALED_COMPONENT_OFFSET) != 0 {
+                return None;
+            }
+            let (sx, sy) = if flags & HAVE_X_AND_Y_SCALE != 0 {
+                let scale = (i16_at(data, at)?, i16_at(data, at + 2)?);
+                at += 4;
+                (i64::from(scale.0), i64::from(scale.1))
+            } else {
+                (ONE, ONE)
+            };
+            let transform = |x: i64, y: i64| (fixed_round(sx * x), fixed_round(sy * y));
+            for contour in self.contours(part, depth + 1)? {
+                out.push(
+                    contour
+                        .into_iter()
+                        .map(|(x, y, on)| {
+                            let (x, y) = transform(x, y);
+                            (x + dx, y + dy, on)
+                        })
+                        .collect(),
+                );
+            }
+            if flags & MORE_COMPONENTS == 0 {
+                return Some(out);
+            }
+        }
     }
 
     /// The glyph of a character, if the font draws it alone.
@@ -502,13 +596,100 @@ impl Font {
     }
 }
 
+/// A contour of a glyph: points in font units, y up, on or off the curve.
+pub(crate) type Contour = Vec<(i64, i64, bool)>;
+
 /// Flags of a component of a composite glyph.
 const ARGS_ARE_WORDS: u16 = 0x0001;
+const ARGS_ARE_XY_VALUES: u16 = 0x0002;
 const HAVE_SCALE: u16 = 0x0008;
 const MORE_COMPONENTS: u16 = 0x0020;
 const HAVE_X_AND_Y_SCALE: u16 = 0x0040;
 const HAVE_TWO_BY_TWO: u16 = 0x0080;
 const HAVE_INSTRUCTIONS: u16 = 0x0100;
+const SCALED_COMPONENT_OFFSET: u16 = 0x0800;
+
+/// 1 in the 2.14 fixed point of a component's transform.
+const ONE: i64 = 1 << 14;
+
+/// A value in 2.14 fixed point brought back to units, to the nearest, a half
+/// up.
+fn fixed_round(value: i64) -> i64 {
+    (2 * value + ONE).div_euclid(2 * ONE)
+}
+
+/// The contours of a simple glyph: end points, instructions skipped, then
+/// flags and coordinates, each a delta from the previous point.
+fn simple_contours(data: &[u8], contours: usize) -> Option<Vec<Contour>> {
+    const ON_CURVE: u8 = 0x01;
+    const X_SHORT: u8 = 0x02;
+    const Y_SHORT: u8 = 0x04;
+    const REPEAT: u8 = 0x08;
+    const X_SAME: u8 = 0x10;
+    const Y_SAME: u8 = 0x20;
+    let ends_at = 10;
+    let mut ends = Vec::with_capacity(contours);
+    for i in 0..contours {
+        ends.push(usize::from(u16_at(data, ends_at + 2 * i)?));
+    }
+    let points = match ends.last() {
+        Some(&last) => last + 1,
+        None => return Some(Vec::new()),
+    };
+    let instructions = ends_at + 2 * contours;
+    let mut at = instructions + 2 + usize::from(u16_at(data, instructions)?);
+    let mut flags = Vec::with_capacity(points);
+    while flags.len() < points {
+        let flag = *data.get(at)?;
+        at += 1;
+        let times = if flag & REPEAT != 0 {
+            at += 1;
+            usize::from(*data.get(at - 1)?) + 1
+        } else {
+            1
+        };
+        flags.extend(std::iter::repeat_n(flag, times));
+    }
+    if flags.len() != points {
+        return None;
+    }
+    let mut read = |short: u8, same: u8| -> Option<Vec<i64>> {
+        let mut value: i64 = 0;
+        let mut out = Vec::with_capacity(points);
+        for &flag in &flags {
+            let delta = if flag & short != 0 {
+                let byte = i64::from(*data.get(at)?);
+                at += 1;
+                if flag & same != 0 { byte } else { -byte }
+            } else if flag & same != 0 {
+                0
+            } else {
+                let word = i64::from(i16_at(data, at)?);
+                at += 2;
+                word
+            };
+            value += delta;
+            out.push(value);
+        }
+        Some(out)
+    };
+    let xs = read(X_SHORT, X_SAME)?;
+    let ys = read(Y_SHORT, Y_SAME)?;
+    let mut out = Vec::with_capacity(contours);
+    let mut start = 0;
+    for end in ends {
+        if end < start || end >= points {
+            return None;
+        }
+        out.push(
+            (start..=end)
+                .map(|i| Some((*xs.get(i)?, *ys.get(i)?, flags.get(i)? & ON_CURVE != 0)))
+                .collect::<Option<Contour>>()?,
+        );
+        start = end + 1;
+    }
+    Some(out)
+}
 
 /// The bytes the flags and coordinates of a simple glyph take, from its
 /// first flag, for `points` points; the padding after them is not counted.
@@ -876,6 +1057,15 @@ mod tests {
             diag.render(Catalog::french()),
             "erreur[INT004]\u{a0}: erreur interne, à signaler\u{a0}: la police embarquée Lato-Regular.ttf est illisible (table `glyf`)"
         );
+        // A component placed by point matching, a form the outlines do not
+        // read, is found as well: the glyph copies, but cannot be drawn.
+        let mut matched = REGULAR.to_vec();
+        let glyph = font.cmap.iter().find(|&&(c, _)| c == 'é').unwrap().1;
+        let start = font.glyf.start + font.loca[usize::from(glyph)] + 10;
+        let flags = u16::from_be_bytes([matched[start], matched[start + 1]]);
+        matched[start..start + 2].copy_from_slice(&(flags & !ARGS_ARE_XY_VALUES).to_be_bytes());
+        let matched: &'static [u8] = Box::leak(matched.into_boxed_slice());
+        assert_eq!(fault(matched).text(), fault(broken).text());
     }
 
     #[test]
@@ -952,6 +1142,77 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_composite_glyph_is_made_of_its_components_placed() {
+        let font = Font::embedded(Weight::Regular).unwrap();
+        let glyph = |c: char| font.glyph(c).unwrap();
+        let e = font.contours(glyph('e'), 0).unwrap();
+        let acute = font.contours(glyph('\u{B4}'), 0).unwrap();
+        let eacute = font.contours(glyph('é'), 0).unwrap();
+        assert_eq!(font.components(glyph('é')).len(), 2);
+        assert_eq!(eacute.len(), e.len() + acute.len());
+        // The `e` comes as it is, its points in the same order: only its
+        // offset, if any, moves it.
+        let (dx, dy) = (eacute[0][0].0 - e[0][0].0, eacute[0][0].1 - e[0][0].1);
+        for (placed, own) in eacute.iter().zip(&e) {
+            let moved: Contour = own.iter().map(|&(x, y, on)| (x + dx, y + dy, on)).collect();
+            assert_eq!(placed, &moved);
+        }
+        // A simple glyph: `I` is one rectangle of four points on the curve.
+        let i = font.contours(glyph('I'), 0).unwrap();
+        assert_eq!(i.len(), 1);
+        assert_eq!(i[0].len(), 4);
+        assert!(i[0].iter().all(|p| p.2));
+        // A space has no contour.
+        assert!(font.contours(glyph(' '), 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_component_scaled_per_axis_has_its_points_scaled() {
+        // U+034B, a combining mark (refused in a text, but read with the
+        // font), is the one glyph of the map whose components carry a scale
+        // per axis; its first component comes with no offset.
+        let font = Font::embedded(Weight::Regular).unwrap();
+        let mark = font.cmap.iter().find(|&&(c, _)| c == '\u{34B}').unwrap().1;
+        let data = font.glyph_data(mark).unwrap();
+        let flags = u16_at(data, 10).unwrap();
+        assert_ne!(flags & HAVE_X_AND_Y_SCALE, 0);
+        let part = u16_at(data, 12).unwrap();
+        let args = if flags & ARGS_ARE_WORDS != 0 { 4 } else { 2 };
+        let (dx, dy) = if args == 4 {
+            (
+                i64::from(i16_at(data, 14).unwrap()),
+                i64::from(i16_at(data, 16).unwrap()),
+            )
+        } else {
+            (
+                i64::from(i8::from_be_bytes([data[14]])),
+                i64::from(i8::from_be_bytes([data[15]])),
+            )
+        };
+        let sx = i64::from(i16_at(data, 14 + args).unwrap());
+        let sy = i64::from(i16_at(data, 16 + args).unwrap());
+        assert!(sx != ONE && sy != ONE && sx != sy);
+        let own = font.contours(part, 0).unwrap();
+        let placed = font.contours(mark, 0).unwrap();
+        for (p, o) in placed.iter().zip(&own) {
+            let scaled: Contour = o
+                .iter()
+                .map(|&(x, y, on)| (fixed_round(sx * x) + dx, fixed_round(sy * y) + dy, on))
+                .collect();
+            assert_eq!(p, &scaled);
+        }
+    }
+
+    #[test]
+    fn a_fixed_point_value_rounds_to_the_nearest_unit() {
+        assert_eq!(fixed_round(ONE * 3), 3);
+        assert_eq!(fixed_round(ONE / 2), 1);
+        assert_eq!(fixed_round(ONE / 2 - 1), 0);
+        assert_eq!(fixed_round(-ONE / 2), 0);
+        assert_eq!(fixed_round(-ONE / 2 - 1), -1);
     }
 
     #[test]

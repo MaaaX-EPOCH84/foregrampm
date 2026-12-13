@@ -11,15 +11,17 @@
 //! integers; only its encoding comes from the `png` crate, behind the
 //! feature of the same name.
 //!
-//! No text yet: the exchange format carries none. Identifiers go into the
-//! `<title>` elements of the SVG, where they can be searched and show on
-//! hover.
+//! A layout has no text: the exchange format carries none. Identifiers go
+//! into the `<title>` elements of the SVG, where they can be searched and
+//! show on hover.
 //!
-//! The text a diagram will show is measured with the embedded font, Lato
-//! 2.015 in two weights, compiled in as it was released (`fonts/`, under
-//! the SIL Open Font License): a [`Font`] gives the width of a text, refuses
-//! a character it does not draw ([`Uncovered`], `FNT001`), and writes the
-//! subset of itself that a drawing embeds.
+//! The text a diagram shows is measured and drawn with the embedded font,
+//! Lato 2.015 in two weights, compiled in as it was released (`fonts/`,
+//! under the SIL Open Font License): a [`Font`] gives the width of a text,
+//! refuses a character it does not draw ([`Uncovered`], `FNT001`), and
+//! writes the subset of itself that a drawing embeds. A [`Text`] of a scene
+//! is kept as `<text>` in the SVG, its font embedded, and drawn from the
+//! glyph outlines in the PNG, at the same place.
 //!
 //! Like the graph library, this code touches no file, clock or environment,
 //! and uses integers only: the same input gives the same bytes on every
@@ -37,9 +39,10 @@
 //!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
 //!   pixel, `Font::uncovered` and [`Uncovered`] for the characters it does
 //!   not draw, `Font::subset` for the font a drawing embeds.
-//! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`] — what the two
-//!   outputs draw, exposed so that a caller can render it another way
-//!   (a canvas, for instance) and still show the same thing.
+//! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`], [`Text`] — what
+//!   the two outputs draw, exposed so that a caller can render it another
+//!   way (a canvas, for instance) and still show the same thing, or build
+//!   one with texts and draw it by `Scene::svg` and `Scene::png`.
 //!
 //! The layout given to [`svg`], `png` and [`Scene::build`] is taken as
 //! checked by `Layout::check`. One that is not may come back as an internal
@@ -56,14 +59,14 @@ mod svg;
 mod raster;
 
 pub use font::{Font, Uncovered, Weight};
-pub use scene::{Class, Item, Scene, Shape, Style};
+pub use scene::{Class, Item, Scene, Shape, Style, Text};
 
 use foregram_graph::{Diagnostic, Graph, Layout};
 
 /// The SVG of a layout, hundredths of a pixel converted to pixels. The layout
 /// is taken as checked: see [`Scene::build`] for the internal errors.
 pub fn svg(graph: &Graph, layout: &Layout, style: &Style) -> Result<String, Diagnostic> {
-    Ok(svg::write(&Scene::build(graph, layout, style)?, style))
+    Scene::build(graph, layout, style)?.svg(style)
 }
 
 /// The PNG of a layout, in greyscale, at `scale` pixels per pixel of the
@@ -77,7 +80,7 @@ pub fn png(
     style: &Style,
     scale: i64,
 ) -> Result<Vec<u8>, Diagnostic> {
-    raster::render(&Scene::build(graph, layout, style)?, style, scale)
+    Scene::build(graph, layout, style)?.png(style, scale)
 }
 
 /// The largest scale of a PNG, in pixels per pixel of the drawing.

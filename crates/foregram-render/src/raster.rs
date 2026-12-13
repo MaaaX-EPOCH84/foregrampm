@@ -10,9 +10,12 @@
 //! the [`UNIT`]th of a pixel. Integers only, fixed rounding: the same scene
 //! gives the same pixels everywhere.
 
-use foregram_graph::{Diagnostic, Message, Point, Pos, Rect, polyline};
+use std::collections::BTreeMap;
 
-use crate::scene::{Class, Scene, Shape, Style, div_round, isqrt};
+use foregram_graph::{CURVE_STEPS, Diagnostic, Message, Point, Pos, Rect, polyline};
+
+use crate::font::{Contour, Font, Weight};
+use crate::scene::{Class, Scene, Shape, Style, Text, div_round, isqrt};
 use crate::{PIXELS_MAX, SCALE_MAX};
 
 /// Sub-scanlines per pixel row.
@@ -21,8 +24,14 @@ const SUB: i64 = 16;
 const UNIT: i64 = 256;
 
 /// Rasterises the scene and encodes it as PNG, at `scale` image pixels per
-/// drawing pixel.
-pub(crate) fn render(scene: &Scene, style: &Style, scale: i64) -> Result<Vec<u8>, Diagnostic> {
+/// drawing pixel. The texts' fonts, `fonts`, are read and their characters
+/// checked by the caller.
+pub(crate) fn render(
+    scene: &Scene,
+    style: &Style,
+    scale: i64,
+    fonts: &BTreeMap<Weight, Font>,
+) -> Result<Vec<u8>, Diagnostic> {
     if !(1..=SCALE_MAX).contains(&scale) {
         return Err(Diagnostic::new(
             Pos::NONE,
@@ -54,7 +63,7 @@ pub(crate) fn render(scene: &Scene, style: &Style, scale: i64) -> Result<Vec<u8>
         pixels: vec![style.sheet; usize::try_from(width * height).unwrap_or(0)],
     };
     for item in &scene.items {
-        canvas.paint(item.class, &item.shape, style);
+        canvas.paint(item.class, &item.shape, style, fonts);
     }
     encode(width, height, &canvas.pixels)
 }
@@ -95,7 +104,13 @@ impl Canvas {
         (to(p.x, self.origin.x), to(p.y, self.origin.y))
     }
 
-    fn paint(&mut self, class: Class, shape: &Shape, style: &Style) {
+    fn paint(
+        &mut self,
+        class: Class,
+        shape: &Shape,
+        style: &Style,
+        fonts: &BTreeMap<Weight, Font>,
+    ) {
         match (class, shape) {
             // The sheet is already the image background.
             (Class::Sheet, _) => {}
@@ -120,6 +135,12 @@ impl Canvas {
             }
             (Class::Arrow, Shape::Polygon(points)) => {
                 self.fill(std::slice::from_ref(points), style.ink)
+            }
+            (Class::Text, Shape::Text(text)) if text.drawn() => {
+                // fallback: the fonts were read for the weights of the drawn texts
+                if let Some(font) = fonts.get(&text.weight) {
+                    self.fill(&glyphs(font, text), style.ink);
+                }
             }
             // A class on a shape it does not take: nothing to draw.
             _ => {}
@@ -254,6 +275,91 @@ fn span(cover: &mut [i64], xa: i64, xb: i64, width: i64) -> bool {
         cover[at(pb)] += xb % UNIT;
     }
     true
+}
+
+/// The outlines of a text's glyphs as polygons, in hundredths of a pixel:
+/// each glyph set at its pen position on the baseline, each quadratic arc
+/// cut into [`CURVE_STEPS`] straight steps, every point rounded once, from
+/// font units, to the nearest hundredth. All the glyphs fill as one shape, by
+/// the non-zero winding rule, as TrueType asks.
+fn glyphs(font: &Font, text: &Text) -> Vec<Vec<Point>> {
+    // fallback: the characters were checked with the fonts
+    let Ok(pens) = font.pens(&text.text) else {
+        return Vec::new();
+    };
+    let em = i128::from(font.units_per_em());
+    let mut out = Vec::new();
+    for (pen, glyph) in pens {
+        // fallback: every glyph was checked when the font was read
+        let contours = font.contours(glyph, 0).unwrap_or_default();
+        for contour in contours {
+            // A point in font units, times 2 · STEPS², from the pen: the
+            // weights of a step of an arc, and the halves of the implied
+            // on-curve points, stay exact until the one rounding.
+            let to = |(x, y): (i128, i128)| {
+                let unit = 2 * i128::from(CURVE_STEPS * CURVE_STEPS) * em;
+                let size = i128::from(text.size);
+                let pen = 2 * i128::from(CURVE_STEPS * CURVE_STEPS) * i128::from(pen);
+                Point {
+                    x: text.origin.x + div_round((pen + x) * size, unit),
+                    y: text.origin.y + div_round(-y * size, unit),
+                }
+            };
+            let polygon: Vec<Point> = flatten(&contour).into_iter().map(to).collect();
+            if polygon.len() >= 3 {
+                out.push(polygon);
+            }
+        }
+    }
+    out
+}
+
+/// A quadratic contour as a polygon, in font units times 2 · STEPS²: two
+/// points off the curve in a row imply one on it, halfway; each arc from an
+/// on-curve point through an off-curve one is cut into [`CURVE_STEPS`]
+/// steps.
+fn flatten(contour: &Contour) -> Vec<(i128, i128)> {
+    let steps = i128::from(CURVE_STEPS);
+    // Every point doubled, so that an implied point is exact.
+    let mut points: Vec<(i128, i128, bool)> = Vec::new();
+    for (i, &(x, y, on)) in contour.iter().enumerate() {
+        let (x, y) = (2 * i128::from(x), 2 * i128::from(y));
+        let (px, py, previous_on) = contour[(i + contour.len() - 1) % contour.len()];
+        if !on && !previous_on {
+            points.push((
+                (2 * i128::from(px) + x) / 2,
+                (2 * i128::from(py) + y) / 2,
+                true,
+            ));
+        }
+        points.push((x, y, on));
+    }
+    // Start on a point of the curve; a contour has one once the implied
+    // ones are added, unless it has a single point off the curve.
+    // fallback: a lone point off the curve encloses nothing to fill
+    let Some(first) = points.iter().position(|p| p.2) else {
+        return Vec::new();
+    };
+    points.rotate_left(first);
+    let mut out = Vec::new();
+    let n = points.len();
+    let mut i = 0;
+    while i < n {
+        let (x0, y0, _) = points[i];
+        out.push((x0 * steps * steps, y0 * steps * steps));
+        let (x1, y1, on1) = points[(i + 1) % n];
+        if on1 {
+            i += 1;
+            continue;
+        }
+        let (x2, y2, _) = points[(i + 2) % n];
+        for k in 1..steps {
+            let (a, b, c) = ((steps - k) * (steps - k), 2 * k * (steps - k), k * k);
+            out.push((a * x0 + b * x1 + c * x2, a * y0 + b * y1 + c * y2));
+        }
+        i += 2;
+    }
+    out
 }
 
 /// The four corners of a rectangle, clockwise on screen (the y axis pointing
@@ -543,6 +649,43 @@ mod tests {
         };
         // Perimeter of 800: four dashes.
         assert_eq!(dashes(rect(0, 0, 200, 200), &style).len(), 4);
+    }
+
+    #[test]
+    fn a_contour_of_points_on_the_curve_is_its_polygon() {
+        let k = 2 * i128::from(CURVE_STEPS * CURVE_STEPS);
+        let square = vec![(0, 0, true), (10, 0, true), (10, 10, true), (0, 10, true)];
+        let expected: Vec<(i128, i128)> = [(0, 0), (10, 0), (10, 10), (0, 10)]
+            .iter()
+            .map(|&(x, y)| (x * k, y * k))
+            .collect();
+        assert_eq!(flatten(&square), expected);
+    }
+
+    #[test]
+    fn an_arc_is_cut_into_steps_and_two_points_off_the_curve_imply_one_on_it() {
+        let k = 2 * i128::from(CURVE_STEPS * CURVE_STEPS);
+        // One arc from (0, 0) through (10, 10) to (20, 0), then back along
+        // the baseline: the start, the steps of the arc, the end.
+        let arc = flatten(&vec![(0, 0, true), (10, 10, false), (20, 0, true)]);
+        assert_eq!(arc.len(), 1 + 15 + 1);
+        assert_eq!(arc[0], (0, 0));
+        assert_eq!(arc[16], (20 * k, 0));
+        // Halfway, the curve is at half the height of its control point.
+        assert_eq!(arc[8], (10 * k, 5 * k));
+        // Two points off the curve, with the start on it: the one implied
+        // halfway between them, (5, 10), lies on the polygon.
+        let two = flatten(&vec![(0, 0, true), (0, 10, false), (10, 10, false)]);
+        assert!(two.contains(&(5 * k, 10 * k)));
+        // A contour with no point on the curve starts on an implied one.
+        let round = flatten(&vec![
+            (0, 0, false),
+            (10, 0, false),
+            (10, 10, false),
+            (0, 10, false),
+        ]);
+        assert_eq!(round.len(), 4 * 16);
+        assert_eq!(round[0], (0, 5 * k));
     }
 
     #[test]
