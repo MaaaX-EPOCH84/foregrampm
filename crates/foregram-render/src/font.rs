@@ -94,6 +94,10 @@ pub struct Font {
     units_per_em: i64,
     ascender: i64,
     descender: i64,
+    /// The highest and the lowest point of the outlines of the characters
+    /// the font draws, in font units from the baseline, y pointing up.
+    ink_top: i64,
+    ink_bottom: i64,
     /// Character to glyph, sorted by character; glyph 0 never appears.
     cmap: Vec<(char, u16)>,
     /// Advance and left side bearing of each glyph.
@@ -168,11 +172,13 @@ impl Font {
         let metrics = read_hmtx(data, hmtx, glyphs, long_metrics).ok_or("hmtx")?;
         let loca = read_loca(data, loca, glyphs, long_loca, glyf).ok_or("loca")?;
         let cmap = read_cmap(data, cmap, glyphs).ok_or("cmap")?;
-        let font = Font {
+        let mut font = Font {
             data,
             units_per_em,
             ascender,
             descender,
+            ink_top: 0,
+            ink_bottom: 0,
             cmap,
             metrics,
             loca,
@@ -184,11 +190,26 @@ impl Font {
             name,
             post,
         };
+        // The lowest and the highest point of each glyph that has points.
+        let mut heights: Vec<Option<(i64, i64)>> = Vec::with_capacity(glyphs);
         for glyph in 0..glyphs {
             // A glyph index always fits: `glyphs` came from a 16-bit field.
             let glyph = u16::try_from(glyph).map_err(|_| "maxp")?;
             font.outline(glyph, &BTreeMap::new(), true).ok_or("glyf")?;
-            font.contours(glyph, 0).ok_or("glyf")?;
+            let contours = font.contours(glyph, 0).ok_or("glyf")?;
+            let ys = || contours.iter().flatten().map(|&(_, y, _)| y);
+            heights.push(ys().min().zip(ys().max()));
+        }
+        // The ink of the characters the font draws: glyphs no character
+        // reaches, and those of refused characters, do not count.
+        for &(c, glyph) in &font.cmap {
+            if font.glyph(c).is_err() {
+                continue;
+            }
+            if let Some(&Some((low, high))) = heights.get(usize::from(glyph)) {
+                font.ink_bottom = font.ink_bottom.min(low);
+                font.ink_top = font.ink_top.max(high);
+            }
         }
         Ok(font)
     }
@@ -357,6 +378,23 @@ impl Font {
     /// positive number: `descender` of `hhea`, scaled.
     pub fn descent(&self, size: i64) -> i64 {
         self.scale(-self.descender, size)
+    }
+
+    /// How high the ink of a text can rise above the baseline at `size`, in
+    /// hundredths of a pixel: the highest point of the outlines of the
+    /// characters the font draws, control points included. More than
+    /// [`Font::ascent`]: a capital under two stacked marks, `Ǻ`, rises
+    /// above the ascent of `hhea`. A box sized from the ascent needs a
+    /// margin of the difference at least.
+    pub fn ink_ascent(&self, size: i64) -> i64 {
+        self.scale(self.ink_top, size)
+    }
+
+    /// How low the ink of a text can go below the baseline at `size`, in
+    /// hundredths of a pixel, a positive number: the lowest point of the
+    /// outlines of the characters the font draws, control points included.
+    pub fn ink_descent(&self, size: i64) -> i64 {
+        self.scale(-self.ink_bottom, size)
     }
 
     /// `units × size / units_per_em`, rounded to the nearest, a half up.

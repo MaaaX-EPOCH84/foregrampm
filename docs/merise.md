@@ -38,10 +38,12 @@ format itself, with `SRC016`: a mistyped notation would otherwise pass
 for a file checked by none.
 
 It is the only directive the notation reads. `@direction` belongs to the
-layout, `@lang` and `@emoji` to the text of the drawing, and none of
-them changes the model. The notation leaves any other directive alone,
-known or not, and likewise the `@` attributes written inside an element,
-such as `@layer 1`: they pin the drawing, not the meaning.
+layout — the format checks its word, and [the lowering](#lowering-to-a-graph)
+carries it to the graph —, `@lang` and `@emoji` to the text of the
+drawing, and none of them changes the model. The notation leaves any
+other directive alone, known or not, and likewise the `@` attributes
+written inside an element, such as `@layer 1`: they pin the drawing, not
+the meaning.
 
 ## Elements
 
@@ -378,6 +380,118 @@ font.fg:3:24: error[FNT001]: character U+6237 is not in the embedded font, Lato 
 font.fg:5:7: error[FNT001]: combining mark U+0301 cannot be placed without shaping: write the precomposed character
 font.fg: refused (3 errors)
 ```
+
+## Lowering to a graph
+
+A CDM read without a refusal is lowered to a graph of the
+[exchange format](exchange-format.md), which a layout engine places and
+the renderer draws. The lowering is a function of the library,
+`Cdm::lower` of `foregram-merise`; it gives the graph, and beside it the
+text that sized it.
+
+**Nodes.** One node per entity and per association, in the order of the
+file, under the identifier of the element. A node has no port, no layer
+and no child: the `@` attributes of an element pin nothing in this
+version.
+
+**Edges.** One edge per link, association after association in the
+order of the file, link after link in the author's order, **from the
+entity to the association**. Its identifier is `ASSOCIATION.ENTITY`;
+when an association links the same entity again, the second edge is
+`ASSOCIATION.ENTITY.2`, the third `ASSOCIATION.ENTITY.3`. The links of a
+reflexive association, and those of two associations between the same
+entities, thus stay distinct edges. Each edge carries one label, the
+cardinality, anchored at its `source`: against the entity, where Merise
+reads it.
+
+**Direction.** The graph takes the `@direction` of the file. Without the
+directive it gives none, and the layout goes `right`.
+
+**Sizes.** The exchange format carries no text, only sizes. They come
+from the text, measured with the [embedded font](exchange-format.md#embedded-font)
+— the sum of the advances, no kerning — at the sizes of one look:
+
+| Text | Size | Weight |
+|---|---|---|
+| name | 12 px | bold |
+| property | 11 px | regular; bold when part of the identifier |
+| cardinality | 10 px | bold |
+| margin of a box | 6 px | |
+| margin of a cardinality | 2 px | |
+
+A line of text is as high as the ascent plus the descent of the font,
+1.2 times its size. The box of an element is, from top to bottom: a
+margin, the line of the name, a margin — the band of the name, 26.40 px
+high —, then, when the element has properties, a margin, one line per
+property in the author's order, and a margin. It is as wide as its
+widest line, plus a margin on each side. The name is the label of the
+element, its identifier when it has none; it is centred. The properties
+are written without their `#`, from the left margin. An association is
+sized like an entity; one without a property is the band of its name
+alone.
+
+The label of a cardinality is its text with a margin on each of the four
+sides.
+
+The ink of a few characters goes past the line of the font: a capital
+under two stacked marks rises 1.09 px above it at the size of a name.
+The margins are wider than that, so no box cuts a glyph.
+
+**The text.** Beside the graph, the lowering returns every line it
+measured — its characters, weight, size and width, and the start of its
+baseline from the top left corner of its node, or of its label for a
+cardinality —, so that the drawing writes each text where it was
+measured, and measures nothing again.
+
+This file, [`association.fg`](#example-files):
+
+```
+@notation merise
+
+entity MEMBRE {
+  #id_membre
+  nom
+}
+
+entity MATERIEL {
+  #id_materiel
+  designation
+}
+
+association PRET {
+  date_pret
+  MEMBRE 0,n
+  MATERIEL 0,n
+}
+```
+
+lowers, under the name `association`, to this graph:
+
+```json
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "association",
+  "nodes": [
+    {"id": "MEMBRE", "width": 6669, "height": 6480},
+    {"id": "MATERIEL", "width": 7018, "height": 6480},
+    {"id": "PRET", "width": 5835, "height": 5160}
+  ],
+  "edges": [
+    {"id": "PRET.MEMBRE", "source": "MEMBRE", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "PRET.MATERIEL", "source": "MATERIEL", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]}
+  ]
+}
+```
+
+**Refusals.** A file that `foregram check` accepts lowers, within the
+limits of the exchange format: an identifier of more than 255
+characters — or two that make the identifier of an edge longer — and a
+box larger than its coordinates allow are refused with the code of the
+exchange format, `SCH007` or `SCH008`, at the element or the link. A
+character the font does not draw is refused with `FNT001`, as by
+`check`, but at the element for a name and at the property, the lowering
+having the model and no longer the file.
 
 ## Examples
 

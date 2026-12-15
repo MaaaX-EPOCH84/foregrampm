@@ -1,0 +1,6 @@
+@notation merise
+@direction sideways
+
+entity A {
+  #id
+}

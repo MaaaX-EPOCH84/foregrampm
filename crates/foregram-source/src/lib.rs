@@ -41,8 +41,9 @@
 //! - **Reading and writing**: `Document::parse`, which returns the document
 //!   or every refusal of the file, never a partial document;
 //!   `Document::to_text`, the canonical form; the limit [`NESTING_MAX`].
-//! - **Notation**: `Document::notation`, the one directive the format
-//!   judges, among [`NOTATIONS`].
+//! - **Judged directives**: `Document::notation`, among [`NOTATIONS`],
+//!   and `Document::direction`, a `Direction` of `foregram-graph`: the two
+//!   directives whose value the format owns.
 //! - **Identifiers**: [`Index`], built over a document, which finds an
 //!   element by identifier or resolves a value into one.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of

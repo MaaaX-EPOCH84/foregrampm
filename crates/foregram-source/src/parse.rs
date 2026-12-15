@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use foregram_graph::{Diagnostic, Message, Pos};
+use foregram_graph::{Diagnostic, Direction, Message, Pos};
 
 use crate::lex::{self, Tok, Token};
 use crate::model::{Comment, Content, Directive, Document, Element, Item, Value};
@@ -12,8 +12,8 @@ use crate::model::{Comment, Content, Directive, Document, Element, Item, Value};
 /// The deepest nesting of blocks the format accepts.
 pub const NESTING_MAX: usize = 32;
 
-/// The notations a file may declare by `@notation`, the one directive the
-/// format judges: it picks the rules the content lines are read by.
+/// The notations a file may declare by `@notation`, a directive the format
+/// judges: it picks the rules the content lines are read by.
 pub const NOTATIONS: &[&str] = &["merise"];
 
 impl Document {
@@ -33,7 +33,8 @@ impl Document {
             ids: BTreeMap::new(),
         };
         let document = parser.document();
-        parser.notation(&document);
+        parser.judge(&document, &NOTATION);
+        parser.judge(&document, &DIRECTION);
         if parser.diags.is_empty() {
             Ok(document)
         } else {
@@ -55,10 +56,67 @@ impl Document {
             .and_then(|directive| directive.values.first())
             .map(|value| value.text.as_str())
     }
+
+    /// The direction the header declares by `@direction`, in which the
+    /// layers of the drawing follow one another; `None` when there is no
+    /// such directive, and the layout then takes its own. A document read
+    /// by [`Document::parse`] names a direction or none; one built by hand
+    /// with another word has none.
+    pub fn direction(&self) -> Option<Direction> {
+        let word = self
+            .directives
+            .iter()
+            .find(|directive| directive.key == DIRECTION_KEY)
+            .and_then(|directive| directive.values.first())?;
+        DIRECTIONS
+            .into_iter()
+            .find(|direction| direction.as_str() == word.text)
+    }
 }
 
 /// The key of the directive that declares the notation.
 const NOTATION_KEY: &str = "notation";
+/// The key of the directive that declares the direction of the drawing.
+const DIRECTION_KEY: &str = "direction";
+
+/// The directions a file may declare by `@direction`, written as the
+/// exchange format names them.
+const DIRECTIONS: [Direction; 4] = [
+    Direction::Right,
+    Direction::Down,
+    Direction::Left,
+    Direction::Up,
+];
+
+/// A directive the format judges: its value is one word out of a list.
+struct Judged {
+    key: &'static str,
+    /// The refusals: an unknown word, no word, more than one.
+    unknown: &'static str,
+    none: &'static str,
+    many: &'static str,
+    /// The argument of the three messages that lists the known words.
+    list: &'static str,
+    words: fn() -> Vec<&'static str>,
+}
+
+const NOTATION: Judged = Judged {
+    key: NOTATION_KEY,
+    unknown: "SRC016",
+    none: "SRC016.none",
+    many: "SRC016.many",
+    list: "notations",
+    words: || NOTATIONS.to_vec(),
+};
+
+const DIRECTION: Judged = Judged {
+    key: DIRECTION_KEY,
+    unknown: "SRC017",
+    none: "SRC017.none",
+    many: "SRC017.many",
+    list: "directions",
+    words: || DIRECTIONS.iter().map(|d| d.as_str()).collect(),
+};
 
 /// What ended a run of values.
 enum Stop {
@@ -108,18 +166,20 @@ impl<'a> Parser<'a> {
         self.diags.push(Diagnostic::new(pos, message));
     }
 
-    /// Judges `@notation`: one value, which names a known notation, as
-    /// written. The key appears once at most: a second one is `SRC013`.
-    fn notation(&mut self, document: &Document) {
-        // fallback: no `@notation`, the file is only well formed
+    /// Judges a directive whose value the format owns, `@notation` or
+    /// `@direction`: one value, which is a known word, as written. The key
+    /// appears once at most: a second one is `SRC013`.
+    fn judge(&mut self, document: &Document, judged: &Judged) {
+        // fallback: without the directive there is nothing to judge
         let Some(directive) = document
             .directives
             .iter()
-            .find(|directive| directive.key == NOTATION_KEY)
+            .find(|directive| directive.key == judged.key)
         else {
             return;
         };
-        let known = NOTATIONS
+        let words = (judged.words)();
+        let known = words
             .iter()
             .map(|name| format!("`{name}`"))
             .collect::<Vec<_>>()
@@ -127,19 +187,19 @@ impl<'a> Parser<'a> {
         match directive.values.as_slice() {
             [] => self.refuse(
                 directive.pos,
-                Message::new("SRC016.none").text("notations", known),
+                Message::new(judged.none).text(judged.list, known),
             ),
-            [value] if NOTATIONS.contains(&value.text.as_str()) => {}
+            [value] if words.contains(&value.text.as_str()) => {}
             [value] => {
-                let message = Message::new("SRC016")
+                let message = Message::new(judged.unknown)
                     .text("name", &value.text)
-                    .text("notations", known);
+                    .text(judged.list, known);
                 self.refuse(value.pos, message);
             }
             [_, second, ..] => {
-                let message = Message::new("SRC016.many")
+                let message = Message::new(judged.many)
                     .text("n", directive.values.len())
-                    .text("notations", known);
+                    .text(judged.list, known);
                 self.refuse(second.pos, message);
             }
         }

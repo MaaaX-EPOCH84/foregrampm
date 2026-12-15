@@ -5,7 +5,7 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use foregram_graph::{Catalog, Diagnostic};
+use foregram_graph::{Catalog, Diagnostic, Direction};
 use foregram_source::{Content, Document, Element, Item, NESTING_MAX, NOTATIONS, Value};
 
 fn read(text: &str) -> Document {
@@ -578,6 +578,70 @@ fn the_notation_is_one_known_word() {
         diags[0].text(),
         "`@notation` names one notation, not 3: the notations are `merise`"
     );
+}
+
+#[test]
+fn the_direction_is_one_known_word() {
+    for (word, direction) in [
+        ("right", Direction::Right),
+        ("down", Direction::Down),
+        ("left", Direction::Left),
+        ("up", Direction::Up),
+    ] {
+        let text = format!("@direction {word}\n");
+        assert_eq!(read(&text).direction(), Some(direction));
+    }
+    // A string names it as well as a word.
+    assert_eq!(
+        read("@direction \"down\"\n").direction(),
+        Some(Direction::Down)
+    );
+    assert_eq!(read("@notation merise\n").direction(), None);
+    // Unknown, in another case, missing, more than one.
+    assert_eq!(places("@direction sideways\n"), [("SRC017", 1, 12)]);
+    assert_eq!(places("@direction Right\n"), [("SRC017", 1, 12)]);
+    assert_eq!(
+        places("@notation merise\n@direction\n"),
+        [("SRC017.none", 2, 1)]
+    );
+    assert_eq!(places("@direction right down\n"), [("SRC017.many", 1, 18)]);
+    // Given twice, it is the key that is refused, once.
+    assert_eq!(
+        places("@direction right\n@direction sideways\n"),
+        [("SRC013", 2, 1)]
+    );
+    // As an attribute of an element, it is nothing to the format.
+    read("e A { @direction anywhere }\n");
+    // Its refusal adds to that of the notation.
+    assert_eq!(
+        places("@notation x\n@direction y\n"),
+        [("SRC016", 1, 11), ("SRC017", 2, 12)]
+    );
+    let diags = refusals(b"@direction north");
+    assert_eq!(
+        diags[0].text(),
+        "unknown direction `north`: the directions are `right`, `down`, `left`, `up`"
+    );
+    assert_eq!(
+        diags[0].text_in(Catalog::french()),
+        "direction `north` inconnue\u{a0}: les directions sont `right`, `down`, `left`, `up`"
+    );
+    let diags = refusals(b"@direction");
+    assert_eq!(
+        diags[0].text(),
+        "`@direction` names no direction: the directions are `right`, `down`, `left`, `up`"
+    );
+    let diags = refusals(b"@direction up up down");
+    assert_eq!(
+        diags[0].text(),
+        "`@direction` names one direction, not 3: the directions are `right`, `down`, `left`, `up`"
+    );
+    // A document built by hand with another word has no direction.
+    let mut document = read("@direction up\n");
+    document.directives[0].values[0].text = "north".to_string();
+    assert_eq!(document.direction(), None);
+    document.directives[0].values[0].text = "UP".to_string();
+    assert_eq!(document.direction(), None);
 }
 
 #[test]

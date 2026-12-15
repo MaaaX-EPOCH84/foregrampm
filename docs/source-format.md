@@ -102,16 +102,26 @@ a whole declares.
 ```
 
 A directive is `@`, a key, then zero or more values. In this version of
-the format every value is opaque but one: the format keeps the words and
+the format every value is opaque but two: the format keeps the words and
 strings with their positions and interprets none of them, except the
-value of `@notation`, which picks the rules the content lines are read
-by. It must be one value naming a notation the format knows — `merise`
-only in this version, written so —, otherwise the file is refused with
-`SRC016`: a mistyped notation would otherwise pass for a file checked by
-none. The layout and the renderer will read the directives that pin a
-drawing — direction, window, ratio — when they exist. A directive after
-the first element is refused: the header is in one place. A key given
-twice in the header is refused.
+values of `@notation` and `@direction`.
+
+`@notation` picks the rules the content lines are read by. It must be
+one value naming a notation the format knows — `merise` only in this
+version, written so —, otherwise the file is refused with `SRC016`: a
+mistyped notation would otherwise pass for a file checked by none.
+
+`@direction` says in which direction the layers of the drawing follow
+one another, whatever the notation: `right`, `down`, `left` or `up`, the
+words of the exchange format, written so. It must be one of them,
+otherwise the file is refused with `SRC017`: a mistyped direction would
+otherwise be drawn in another one without a word. A file with no
+`@direction` leaves the choice to the layout, which goes `right`.
+
+The layout and the renderer will read the other directives that pin a
+drawing — window, ratio — when they exist. A directive after the first
+element is refused: the header is in one place. A key given twice in the
+header is refused.
 
 ### Element
 
@@ -425,6 +435,7 @@ numbers:
 | SRC014 | more than 32 nested blocks |
 | SRC015 | a reference to an identifier no element has — produced by the lookup, when a notation resolves a content word |
 | SRC016 | a `@notation` that does not name one known notation: an unknown word, no word, or more than one |
+| SRC017 | a `@direction` that does not name one direction: an unknown word, no word, or more than one |
 
 The codes are reserved here and produced by the reader, `SRC015` by its
 lookup; the
@@ -906,4 +917,20 @@ entity A {
 ```
 refuse-SRC016.fg:1:11: error[SRC016]: unknown notation `merisse`: the notations are `merise`
 refuse-SRC016.fg: refused (1 error)
+```
+
+`refuse-SRC017.fg` — a direction the format does not know:
+
+```
+@notation merise
+@direction sideways
+
+entity A {
+  #id
+}
+```
+
+```
+refuse-SRC017.fg:2:12: error[SRC017]: unknown direction `sideways`: the directions are `right`, `down`, `left`, `up`
+refuse-SRC017.fg: refused (1 error)
 ```

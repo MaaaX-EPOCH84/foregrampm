@@ -37,7 +37,8 @@
 //!   [`SCALE_MAX`] and [`PIXELS_MAX`]; [`Style`] for the look.
 //! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`;
 //!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
-//!   pixel, `Font::uncovered` and [`Uncovered`] for the characters it does
+//!   pixel, `Font::ink_ascent` and `Font::ink_descent` for the ink that
+//!   goes past them, `Font::uncovered` and [`Uncovered`] for the characters it does
 //!   not draw, `Font::subset` for the font a drawing embeds.
 //! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`], [`Text`] — what
 //!   the two outputs draw, exposed so that a caller can render it another

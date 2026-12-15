@@ -16,9 +16,13 @@ const SURFACE: &[&str] = &[
     "Association",
     "Cardinality",
     "Cdm",
+    "Drawing",
     "Entity",
+    "Line",
     "Link",
+    "Look",
     "Property",
+    "TextBox",
 ];
 
 /// The names `src/lib.rs` exports, read from its text.

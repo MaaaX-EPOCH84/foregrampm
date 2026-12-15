@@ -187,6 +187,9 @@ SRC015 = reference `{id}`: no element has this identifier
 SRC016 = unknown notation `{name}`: the notations are {notations}
 SRC016.none = `@notation` names no notation: the notations are {notations}
 SRC016.many = `@notation` names one notation, not {n}: the notations are {notations}
+SRC017 = unknown direction `{name}`: the directions are {directions}
+SRC017.none = `@direction` names no direction: the directions are {directions}
+SRC017.many = `@direction` names one direction, not {n}: the directions are {directions}
 
 # Merise notation: the conceptual data model
 MER001 = kind `{kind}`: a Merise element is an `entity` or an `association`

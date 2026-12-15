@@ -1,0 +1,33 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "interpreteur_wl",
+  "direction": "right",
+  "nodes": [
+    {"id": "HFClassicTable3", "width": 10088, "height": 6480},
+    {"id": "HFClassicTable1", "width": 12539, "height": 14400},
+    {"id": "HFClassicTable2", "width": 10088, "height": 6480},
+    {"id": "SQLServerTable1", "width": 11764, "height": 5160},
+    {"id": "HFClassicTable4", "width": 10088, "height": 6480},
+    {"id": "HFClassicTable5", "width": 10088, "height": 6480},
+    {"id": "MySQLTable1", "width": 10204, "height": 5160},
+    {"id": "MariaDBTable1", "width": 10927, "height": 5160},
+    {"id": "OracleTable1", "width": 9769, "height": 5160},
+    {"id": "PostgreSQLTable1", "width": 12368, "height": 5160},
+    {"id": "HFCSTable1", "width": 9322, "height": 5160},
+    {"id": "Contrainte_T1_T2", "width": 10883, "height": 2640},
+    {"id": "Contrainte_T1_T3", "width": 10883, "height": 2640},
+    {"id": "Contrainte_T1_T4", "width": 10883, "height": 2640},
+    {"id": "Contrainte_T1_T5", "width": 10883, "height": 2640}
+  ],
+  "edges": [
+    {"id": "Contrainte_T1_T2.HFClassicTable1", "source": "HFClassicTable1", "target": "Contrainte_T1_T2", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T2.HFClassicTable2", "source": "HFClassicTable2", "target": "Contrainte_T1_T2", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T3.HFClassicTable1", "source": "HFClassicTable1", "target": "Contrainte_T1_T3", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T3.HFClassicTable3", "source": "HFClassicTable3", "target": "Contrainte_T1_T3", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T4.HFClassicTable1", "source": "HFClassicTable1", "target": "Contrainte_T1_T4", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T4.HFClassicTable4", "source": "HFClassicTable4", "target": "Contrainte_T1_T4", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T5.HFClassicTable1", "source": "HFClassicTable1", "target": "Contrainte_T1_T5", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "Contrainte_T1_T5.HFClassicTable5", "source": "HFClassicTable5", "target": "Contrainte_T1_T5", "labels": [{"width": 1794, "height": 1600, "at": "source"}]}
+  ]
+}

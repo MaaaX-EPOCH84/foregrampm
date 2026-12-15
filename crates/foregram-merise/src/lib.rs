@@ -20,6 +20,13 @@
 //! Every position of the source is kept in the model, so that a later
 //! stage refuses with the line of the author.
 //!
+//! A model is then lowered to a graph of the exchange format, a
+//! [`Drawing`]: one node per entity and per association, sized from its
+//! text measured with the embedded font of `foregram-render` at the sizes
+//! of a [`Look`], one edge per link with its cardinality as a label. The
+//! graph carries no text: the lines measured come beside it, each where
+//! the drawing will write it.
+//!
 //! Like the rest of the product library, this crate takes values and
 //! returns values: no file, clock or environment.
 //!
@@ -32,12 +39,19 @@
 //!   source document.
 //! - **Reading**: `Cdm::read`, which returns the model or every refusal of
 //!   the file, never a partial model.
+//! - **Lowering**: `Cdm::lower`, which returns a [`Drawing`] — the graph,
+//!   a [`TextBox`] per node and a [`Line`] per cardinality — or every
+//!   refusal; [`Look`], the sizes of the text, whose default is the
+//!   documented one. Their fields are public.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of
-//!   `foregram-graph`, family `MER`.
+//!   `foregram-graph`, family `MER`; from the lowering, `FNT001` of the
+//!   font and the refusals of the exchange format.
 
 #![deny(missing_docs)]
 
+mod lower;
 mod model;
 mod read;
 
+pub use lower::{Drawing, Line, Look, TextBox};
 pub use model::{Association, Cardinality, Cdm, Entity, Link, Property};

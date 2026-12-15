@@ -1,0 +1,15 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "gestpret",
+  "direction": "right",
+  "nodes": [
+    {"id": "MEMBRE", "width": 8178, "height": 11760},
+    {"id": "MATERIEL", "width": 7300, "height": 11760},
+    {"id": "PRET", "width": 10720, "height": 7800}
+  ],
+  "edges": [
+    {"id": "PRET.MEMBRE", "source": "MEMBRE", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "PRET.MATERIEL", "source": "MATERIEL", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]}
+  ]
+}

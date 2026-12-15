@@ -953,6 +953,10 @@ character is one glyph: no kerning, no ligature, no mark placed by the
 font's layout tables. The ascent and the descent above and below the
 baseline are those of `hhea`, 1974 and 426 units; a few glyphs go past
 them, such as a capital with two stacked marks (`Ǻ`, near 2115 units).
+`Font::ink_ascent` and `Font::ink_descent` give how far the ink of the
+characters drawn can go: 2126 units above the baseline and 515 below in
+the regular, 2156 and 540 in the bold. A box sized from the ascent and
+the descent keeps a margin of the difference at least.
 
 **Coverage.** A character is drawn when Lato maps it, which leaves out
 everything past U+FFFF, and when it is neither a control character —

@@ -140,6 +140,9 @@ SRC015 = référence `{id}` : aucun élément ne porte cet identifiant
 SRC016 = notation `{name}` inconnue : les notations sont {notations}
 SRC016.none = `@notation` ne nomme aucune notation : les notations sont {notations}
 SRC016.many = `@notation` nomme une seule notation, pas {n} : les notations sont {notations}
+SRC017 = direction `{name}` inconnue : les directions sont {directions}
+SRC017.none = `@direction` ne nomme aucune direction : les directions sont {directions}
+SRC017.many = `@direction` nomme une seule direction, pas {n} : les directions sont {directions}
 
 # Notation Merise : le modèle conceptuel de données
 MER001 = sorte `{kind}` : un élément Merise est une `entity` ou une `association`

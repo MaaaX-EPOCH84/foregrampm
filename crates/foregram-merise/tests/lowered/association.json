@@ -1,0 +1,14 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "association",
+  "nodes": [
+    {"id": "MEMBRE", "width": 6669, "height": 6480},
+    {"id": "MATERIEL", "width": 7018, "height": 6480},
+    {"id": "PRET", "width": 5835, "height": 5160}
+  ],
+  "edges": [
+    {"id": "PRET.MEMBRE", "source": "MEMBRE", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "PRET.MATERIEL", "source": "MATERIEL", "target": "PRET", "labels": [{"width": 1778, "height": 1600, "at": "source"}]}
+  ]
+}

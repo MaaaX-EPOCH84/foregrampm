@@ -1,0 +1,24 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "employe",
+  "direction": "right",
+  "nodes": [
+    {"id": "EMPLOYE", "width": 8824, "height": 9120},
+    {"id": "SERVICE", "width": 7546, "height": 6480},
+    {"id": "ENCADRER", "width": 7588, "height": 2640},
+    {"id": "REMPLACER", "width": 8251, "height": 6480},
+    {"id": "AFFECTER", "width": 7057, "height": 2640},
+    {"id": "DIRIGER", "width": 5929, "height": 2640}
+  ],
+  "edges": [
+    {"id": "ENCADRER.EMPLOYE", "source": "EMPLOYE", "target": "ENCADRER", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "ENCADRER.EMPLOYE.2", "source": "EMPLOYE", "target": "ENCADRER", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "REMPLACER.EMPLOYE", "source": "EMPLOYE", "target": "REMPLACER", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "REMPLACER.EMPLOYE.2", "source": "EMPLOYE", "target": "REMPLACER", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "AFFECTER.EMPLOYE", "source": "EMPLOYE", "target": "AFFECTER", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "AFFECTER.SERVICE", "source": "SERVICE", "target": "AFFECTER", "labels": [{"width": 1778, "height": 1600, "at": "source"}]},
+    {"id": "DIRIGER.EMPLOYE", "source": "EMPLOYE", "target": "DIRIGER", "labels": [{"width": 1794, "height": 1600, "at": "source"}]},
+    {"id": "DIRIGER.SERVICE", "source": "SERVICE", "target": "DIRIGER", "labels": [{"width": 1794, "height": 1600, "at": "source"}]}
+  ]
+}

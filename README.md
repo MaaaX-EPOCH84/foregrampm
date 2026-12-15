@@ -31,7 +31,10 @@ data model: entities, associations, properties and cardinalities, and
 what is refused, are described in [`docs/merise.md`](docs/merise.md).
 `foregram check` reads a file that declares `@notation merise` by its
 rules, and says of a valid one how many entities and associations it
-has; a file with no `@notation` is only said to be well-formed.
+has; a file with no `@notation` is only said to be well-formed. The
+library lowers a valid model to a graph of the exchange format, each
+box sized from its text measured with the embedded font; the drawing
+command comes next.
 
 ```
 cargo test
@@ -85,7 +88,8 @@ feature; the embedded font, Lato 2.015, for the width of a text, the
 characters it draws, the subset an SVG embeds and the outlines a PNG
 fills), `foregram-source` (reader of the source format, lookup by
 identifier, canonical form) and `foregram-merise` (the Merise notation,
-from a source document to a conceptual data model). The public surface of
+from a source document to a conceptual data model, and from the model to
+a graph sized from its text). The public surface of
 the first three is frozen from **version 0.1.0** on, that of
 `foregram-merise` is listed and will be frozen with the conceptual data
 model: each crate documents it at the top of its

@@ -97,6 +97,24 @@ fn ascent_and_descent_come_from_hhea() {
     }
 }
 
+#[test]
+fn the_ink_goes_beyond_the_ascent_and_the_descent() {
+    // The highest character drawn is U+1E4C, an O under a tilde and an
+    // acute; the lowest a modifier letter, U+02F2 or U+02F1. Read from the
+    // glyph boxes of the release by another reader: 2126 and -515 units in
+    // the regular, 2156 and -540 in the bold.
+    assert_eq!(regular().ink_ascent(2000), 2126);
+    assert_eq!(regular().ink_descent(2000), 515);
+    assert_eq!(bold().ink_ascent(2000), 2156);
+    assert_eq!(bold().ink_descent(2000), 540);
+    // 2156 × 1200 / 2000 = 1293.6.
+    assert_eq!(bold().ink_ascent(1200), 1294);
+    for font in [regular(), bold()] {
+        assert!(font.ink_ascent(2000) > font.ascent(2000));
+        assert!(font.ink_descent(2000) > font.descent(2000));
+    }
+}
+
 fn uncovered(index: usize, char: char, combining: bool) -> Uncovered {
     Uncovered {
         index,

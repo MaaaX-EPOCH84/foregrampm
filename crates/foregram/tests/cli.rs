@@ -425,7 +425,7 @@ fn the_documentation_shows_check_as_it_is() {
         .filter(|name| name.starts_with("refuse-"))
         .collect();
     names.sort();
-    assert_eq!(names.len(), 15);
+    assert_eq!(names.len(), 16);
     for name in names {
         let path = source_example(&name);
         let (code, out, err) = run(&["check", &path]);
@@ -531,6 +531,11 @@ fn a_refused_cdm_exits_one_with_every_refusal() {
     let (code, _, err) = run_with(&["check", "-"], b"@notation merisse\nentity A {}\n");
     assert_eq!(code, 1);
     assert!(err.starts_with("<stdin>:1:11: error[SRC016]: "), "{err}");
+
+    // So is an unknown direction, under any notation or none.
+    let (code, _, err) = run_with(&["check", "-"], b"@direction sideways\nentity A {}\n");
+    assert_eq!(code, 1);
+    assert!(err.starts_with("<stdin>:1:12: error[SRC017]: "), "{err}");
 
     // Under --json and in French: same codes, same positions.
     let (_, en, _) = run_with(&["--json", "check", "-"], REFUSED_CDM);
