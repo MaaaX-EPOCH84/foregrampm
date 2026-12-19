@@ -9,6 +9,7 @@ members = [
     "crates/foregram-render",
     "crates/foregram-source",
     "crates/foregram-merise",
+    "crates/foregram-layout",
     "crates/foregram",
     "crates/foregram-bench",
 ]

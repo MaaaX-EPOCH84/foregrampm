@@ -139,6 +139,7 @@ fn every_fallback_of_the_product_says_why() {
         "foregram-render",
         "foregram-source",
         "foregram-merise",
+        "foregram-layout",
     ] {
         let dir = root.join(krate).join("src");
         for path in sources(&dir) {
@@ -152,7 +153,7 @@ fn every_fallback_of_the_product_says_why() {
             }
         }
     }
-    assert!(seen >= 19, "trop peu de sources lues : {seen}");
+    assert!(seen >= 25, "trop peu de sources lues : {seen}");
     assert!(
         found.is_empty(),
         "replis sans motif (`// fallback: …` attendu au-dessus) :\n{}",

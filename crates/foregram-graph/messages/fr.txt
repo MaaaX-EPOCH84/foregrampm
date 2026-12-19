@@ -103,6 +103,11 @@ LYT016.start = lien « {id} » : le tracé part de ({x}, {y}), hors du port �
 LYT016.end = lien « {id} » : le tracé arrive en ({x}, {y}), hors du port « {port} »
 LYT017 = {subject} : un tracé commence par un point [x, y], pas par une courbe
 
+# Moteur de placement : ce que le premier moteur ne place pas
+ENG001 = le nœud « {id} » contient d'autres nœuds, que ce moteur ne place pas encore
+ENG002 = le nœud « {id} » a des ports, que ce moteur ne place pas encore
+ENG003 = le placement du graphe « {graph} » dépasse la coordonnée {max}, la dernière du format
+
 # Rendu
 DRW001 = échelle {scale} hors de l'intervalle de 1 à {max}
 DRW002 = une image de {width} x {height} pixels dépasse {max} pixels

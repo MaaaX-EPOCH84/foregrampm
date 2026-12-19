@@ -33,7 +33,8 @@ what is refused, are described in [`docs/merise.md`](docs/merise.md).
 rules, and says of a valid one how many entities and associations it
 has; a file with no `@notation` is only said to be well-formed. The
 library lowers a valid model to a graph of the exchange format, each
-box sized from its text measured with the embedded font; the drawing
+box sized from its text measured with the embedded font, and lays a
+flat graph out with its own engine, a first simple one; the drawing
 command comes next.
 
 ```
@@ -45,11 +46,13 @@ cargo run -p foregram -- metrics <graph.json> <layout.json>...
 cargo run -p foregram -- render <graph.json> <layout.json> <out.svg|out.png> [--scale <n>]
 ```
 
-`foregram-bench` converts the third-party formats and drives the reference
-engines; a converted graph goes to `foregram` through the standard input:
+`foregram-bench` converts the third-party formats and drives the engines
+it compares, the two references and the product's own; a converted graph
+goes to `foregram` through the standard input:
 
 ```
 cargo run -p foregram-bench -- graphml g.graphml | cargo run -p foregram -- validate -
+cargo run -p foregram-bench -- layout foregram corpus/cache g.graphml
 ```
 
 The public corpora — Rome, North and elk-models — are not versioned.
@@ -77,22 +80,25 @@ and compares two runs; `corpus/docker/run.sh` repeats a full run in a
 Debian container to compare environments. Both are described in the
 section "Determinism" of the format document. The figures of both
 reference engines, recorded as the bar the own layout engine has to beat,
-are under [`corpus/bar/`](corpus/bar/README.md).
+are under [`corpus/bar/`](corpus/bar/README.md); those of the own engine,
+a first simple one, are beside them under
+[`corpus/engine/`](corpus/engine/README.md).
 
 ## Library
 
-Four product crates, with no I/O and no dependency outside the `png`
+Five product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
 feature; the embedded font, Lato 2.015, for the width of a text, the
 characters it draws, the subset an SVG embeds and the outlines a PNG
 fills), `foregram-source` (reader of the source format, lookup by
-identifier, canonical form) and `foregram-merise` (the Merise notation,
+identifier, canonical form), `foregram-merise` (the Merise notation,
 from a source document to a conceptual data model, and from the model to
-a graph sized from its text). The public surface of
-the first three is frozen from **version 0.1.0** on, that of
-`foregram-merise` is listed and will be frozen with the conceptual data
-model: each crate documents it at the top of its
+a graph sized from its text) and `foregram-layout` (the layout engine: a
+flat graph in, its layout out, in integers). The public surface of
+the first three is frozen from **version 0.1.0** on, those of
+`foregram-merise` and `foregram-layout` are listed and will be frozen with
+the conceptual data model: each crate documents it at the top of its
 `src/lib.rs`, `cargo doc` renders it, and a test (`tests/api.rs`) lists
 every exported name, so that a new `pub` is a decision. One example per
 frozen crate shows the whole path, bytes in, values out:
@@ -101,13 +107,14 @@ frozen crate shows the whole path, bytes in, values out:
 cargo run -p foregram-graph --example measure
 cargo run -p foregram-render --example draw > components.svg
 cargo run -p foregram-source --example read
+cargo run -p foregram-layout --example place > fork.layout.json
 ```
 
 ## WebAssembly
 
 `scripts/wasm.sh` checks that `foregram-graph`, `foregram-render` (without
-the `png` feature), `foregram-source` and `foregram-merise` build for
-`wasm32-unknown-unknown`
+the `png` feature), `foregram-source`, `foregram-merise` and
+`foregram-layout` build for `wasm32-unknown-unknown`
 with no special flag. Only the build is held: nothing is run and no web API
 is exposed. The target is not installed by the script; if it is missing the
 script says so (exit 2):

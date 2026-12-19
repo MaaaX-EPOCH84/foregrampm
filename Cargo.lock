@@ -64,6 +64,7 @@ name = "foregram-bench"
 version = "0.1.0"
 dependencies = [
  "foregram-graph",
+ "foregram-layout",
  "foregram-render",
  "roxmltree",
 ]
@@ -71,6 +72,13 @@ dependencies = [
 [[package]]
 name = "foregram-graph"
 version = "0.1.0"
+
+[[package]]
+name = "foregram-layout"
+version = "0.1.0"
+dependencies = [
+ "foregram-graph",
+]
 
 [[package]]
 name = "foregram-merise"

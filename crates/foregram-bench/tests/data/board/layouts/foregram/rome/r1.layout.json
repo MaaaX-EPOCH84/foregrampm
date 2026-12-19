@@ -1,0 +1,18 @@
+{
+  "format": "foregram-layout",
+  "version": 2,
+  "graph": "r1",
+  "engine": {"name": "foregram", "version": "1", "options": "node_gap=4000 layer_gap=8000 edge_gap=2000 label_gap=500"},
+  "nodes": [
+    {"id": "n0", "x": 0, "y": 0},
+    {"id": "n1", "x": 0, "y": 7500},
+    {"id": "n2", "x": 12950, "y": 0},
+    {"id": "n3", "x": 12950, "y": 7500}
+  ],
+  "edges": [
+    {"id": "e0", "route": [[4950, 1166], [12950, 1166]]},
+    {"id": "e1", "route": [[4950, 2333], [12950, 8666]]},
+    {"id": "e2", "route": [[4950, 8666], [12950, 2333]]},
+    {"id": "e3", "route": [[4950, 9833], [12950, 9833]]}
+  ]
+}

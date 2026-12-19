@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `foregram-graph`, `foregram-render`, `foregram-source` and `foregram-merise` touch no file,
-//! no clock, no environment, no standard output: everything comes in as
-//! bytes or `&str`, everything goes out as a returned value. The executable
-//! does the input and output. This property is read in the sources, line by
-//! line, outside comments and outside unit tests.
+//! `foregram-graph`, `foregram-render`, `foregram-source`, `foregram-merise`
+//! and `foregram-layout` touch no file, no clock, no environment, no standard
+//! output: everything comes in as bytes or `&str`, everything goes out as a
+//! returned value. The executable does the input and output. This property
+//! is read in the sources, line by line, outside comments and outside unit
+//! tests.
 
 // A failing test must stop dead: the product's rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::panic)]
@@ -102,6 +103,7 @@ fn product_crates_do_no_input_output() {
         "foregram-render",
         "foregram-source",
         "foregram-merise",
+        "foregram-layout",
     ] {
         let dir = root.join(krate).join("src");
         let files = sources(&dir);
@@ -125,7 +127,7 @@ fn product_crates_do_no_input_output() {
             }
         }
     }
-    assert!(seen >= 19, "trop peu de sources lues : {seen}");
+    assert!(seen >= 25, "trop peu de sources lues : {seen}");
     assert!(
         found.is_empty(),
         "entrées-sorties dans le produit :\n{}",

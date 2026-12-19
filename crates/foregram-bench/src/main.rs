@@ -66,7 +66,7 @@ fn engine_kind(word: &OsString) -> Option<engine::Kind> {
     word.to_str().and_then(engine::Kind::parse)
 }
 
-/// Places a graph with a reference engine and writes the layout, in its
+/// Places a graph with an engine of the benchmark and writes the layout, in its
 /// canonical form, on standard output — even if refused: refusals go to
 /// standard error, and read better with the file in front of you.
 fn layout_one(kind: engine::Kind, cache: &Path, graph_path: &Path) -> u8 {
@@ -124,7 +124,7 @@ fn import_any(path: &Path, bytes: &[u8]) -> Result<Graph, Vec<Diagnostic>> {
     }
 }
 
-/// The corpora the reference engines place: directory under the cache
+/// The corpora the engines place: directory under the cache
 /// (or beside it, for the in-house corpus) and file extension.
 const LAYOUT_CORPORA: [(&str, &str); 4] = [
     ("rome", "graphml"),
@@ -133,7 +133,7 @@ const LAYOUT_CORPORA: [(&str, &str); 4] = [
     ("../mcd", "mcd"),
 ];
 
-/// Places every graph of the corpora with a reference engine. Layouts
+/// Places every graph of the corpora with an engine of the benchmark. Layouts
 /// go to `<out>/<engine>/<corpus>/…layout.json`, refused ones included; each
 /// failure is listed in `<out>/<engine>/failures.txt`, and counted.
 fn layout_corpus(kind: engine::Kind, cache: &Path, out: &Path) -> u8 {

@@ -8,19 +8,24 @@ use std::path::{Path, PathBuf};
 use foregram_graph::json::quote;
 use foregram_graph::{Diagnostic, Graph, Layout, Message, Metrics};
 
-use crate::engine::{self, Kind};
+use crate::engine::Kind;
 use crate::{
     LAYOUT_CORPORA, UNUSABLE, VALID, count, files_with, import_any, load, say, write_file,
 };
 
-/// The engines compared, in column order.
-pub const ENGINES: [Kind; 2] = [Kind::Dot, Kind::Elk];
+/// The engines compared, in column order: the reference engines, then
+/// the product's own.
+pub const ENGINES: [Kind; 3] = [Kind::Dot, Kind::Elk, Kind::Foregram];
+
+/// How many of the first engines are the references: the board samples
+/// the graphs where one of the two does better than the other.
+const REFERENCES: usize = 2;
 
 /// Graphs taken at regular intervals in each corpus, for the board.
 const REGULAR: usize = 8;
 
-/// Graphs taken, per corpus and per engine, where that engine makes the fewest
-/// crossings compared to the other.
+/// Graphs taken, per corpus and per reference engine, where that engine makes
+/// the fewest crossings compared to the other.
 const AHEAD: usize = 3;
 
 /// The names of the files written, in two pieces: in one block, the catalogue
@@ -45,7 +50,8 @@ pub struct Entry {
     pub corpus: &'static str,
     /// The path under which the bench designates it: `rome/grafo….graphml`.
     pub shown: PathBuf,
-    pub outcomes: [Outcome; 2],
+    /// One per engine, in column order.
+    pub outcomes: Vec<Outcome>,
 }
 
 /// Why a graph is on the board.
@@ -69,7 +75,7 @@ pub fn board(cache: &Path, layouts: &Path, out: &Path) -> u8 {
     };
     let mut versions = Vec::new();
     for kind in ENGINES {
-        match engine::manifest_value(&bytes, kind.section(), "version") {
+        match kind.pinned(&bytes) {
             Some(version) => versions.push(version),
             None => {
                 let message = Message::new("bench.board-unpinned")
@@ -116,7 +122,7 @@ pub fn board(cache: &Path, layouts: &Path, out: &Path) -> u8 {
                     entries.push(Entry {
                         corpus,
                         shown,
-                        outcomes: [refused.clone(), refused],
+                        outcomes: vec![refused; ENGINES.len()],
                     });
                     continue;
                 }
@@ -160,11 +166,13 @@ pub fn board(cache: &Path, layouts: &Path, out: &Path) -> u8 {
                     Err(diag) => Outcome::Refused(codes(&[diag])),
                 })
             };
-            if let (Some(a), Some(b)) = (outcome(0), outcome(1)) {
+            // Every engine is read, so that every problem is told at once.
+            let outcomes: Vec<Option<Outcome>> = (0..ENGINES.len()).map(&mut outcome).collect();
+            if let Some(outcomes) = outcomes.into_iter().collect() {
                 entries.push(Entry {
                     corpus,
                     shown,
-                    outcomes: [a, b],
+                    outcomes,
                 });
             }
         }
@@ -317,9 +325,11 @@ fn strip_position(path: &str) -> &str {
 
 /// The board's graphs, per corpus in corpus order: first
 /// `REGULAR` graphs at regular intervals in path order, all of them
-/// if there are fewer; then, for each engine, the `AHEAD` graphs placed
-/// by both where it makes the fewest crossings compared to the other, from the
-/// largest gap to the smallest, ties in path order.
+/// if there are fewer; then, for each of the two reference engines, the
+/// `AHEAD` graphs placed by both where it makes the fewest crossings compared
+/// to the other, from the largest gap to the smallest, ties in path order.
+/// The other engines are drawn on the same rows: the sample does not move
+/// when an engine is added.
 pub fn sample(entries: &[Entry]) -> Vec<(usize, Why)> {
     let mut rows = Vec::new();
     let mut corpora: Vec<&str> = Vec::new();
@@ -339,8 +349,8 @@ pub fn sample(entries: &[Entry]) -> Vec<(usize, Why)> {
             (0..REGULAR).map(|k| members[k * n / REGULAR]).collect()
         };
         rows.extend(regular.iter().map(|i| (*i, Why::Regular)));
-        for engine in 0..ENGINES.len() {
-            let other = 1 - engine;
+        for engine in 0..REFERENCES {
+            let other = REFERENCES - 1 - engine;
             let mut ahead: Vec<(i64, usize)> = members
                 .iter()
                 .filter(|i| !regular.contains(i))
@@ -473,9 +483,20 @@ fn tally(entries: &[&Entry], engine: usize) -> Tally {
     t
 }
 
+/// A row of a Markdown table.
+fn row(cells: &[String]) -> String {
+    format!("| {} |", cells.join(" | "))
+}
+
+/// The rule under the head of a Markdown table: `left` columns of text,
+/// then `right` columns of numbers.
+fn rule(left: usize, right: usize) -> String {
+    format!("|{}{}", "---|".repeat(left), "---:|".repeat(right))
+}
+
 /// The aggregated report, one section per corpus: graphs placed and refused,
-/// refusals by code, four statistics per measure and per engine, and the
-/// comparison on the graphs placed by both.
+/// refusals by code, four statistics per measure and per engine, and, for
+/// each pair of engines, the comparison on the graphs placed by both.
 pub fn report(engines: &[(&str, &str)], entries: &[Entry]) -> String {
     let named: Vec<String> = engines
         .iter()
@@ -485,7 +506,7 @@ pub fn report(engines: &[(&str, &str)], entries: &[Entry]) -> String {
                 .text("version", version))
         })
         .collect();
-    let (a, b) = (engines[0].0, engines[1].0);
+    let names: Vec<String> = engines.iter().map(|(name, _)| name.to_string()).collect();
     let mut out = say(Message::new("board.report-title").text("engines", named.join(", ")));
     out.push('\n');
     let mut corpora: Vec<&str> = Vec::new();
@@ -495,90 +516,107 @@ pub fn report(engines: &[(&str, &str)], entries: &[Entry]) -> String {
         }
     }
     let none = say(Message::new("board.none"));
+    // A row: its title, then one cell per engine.
+    let per_engine = |title: Message, cell: &dyn Fn(usize) -> String| -> String {
+        let mut cells = vec![say(title)];
+        cells.extend((0..engines.len()).map(cell));
+        row(&cells)
+    };
     for corpus in corpora {
         let members: Vec<&Entry> = entries.iter().filter(|e| e.corpus == corpus).collect();
-        let tallies = [tally(&members, 0), tally(&members, 1)];
+        let tallies: Vec<Tally> = (0..engines.len()).map(|i| tally(&members, i)).collect();
         let mut lines = vec![
             String::new(),
             say(Message::new("board.corpus")
                 .text("corpus", corpus)
                 .msg("graphs", count(members.len(), "graph"))),
             String::new(),
-            say(Message::new("board.outcome-head").text("a", a).text("b", b)),
-            say(Message::new("board.placed")
-                .text("a", tallies[0].placed)
-                .text("b", tallies[1].placed)),
-            say(Message::new("board.refused")
-                .text("a", tallies[0].refused)
-                .text("b", tallies[1].refused)),
+            per_engine(Message::new("board.graphs"), &|i| names[i].clone()),
+            rule(1, engines.len()),
+            per_engine(Message::new("board.placed"), &|i| {
+                tallies[i].placed.to_string()
+            }),
+            per_engine(Message::new("board.refused"), &|i| {
+                tallies[i].refused.to_string()
+            }),
         ];
-        let mut all_codes: Vec<&String> = tallies[0].codes.keys().collect();
-        all_codes.extend(tallies[1].codes.keys());
+        let mut all_codes: Vec<&String> = tallies.iter().flat_map(|t| t.codes.keys()).collect();
         all_codes.sort();
         all_codes.dedup();
         for code in all_codes {
-            let n = |t: &Tally| t.codes.get(code).copied().unwrap_or(0);
-            lines.push(say(Message::new("board.refused-code")
-                .text("code", code)
-                .text("a", n(&tallies[0]))
-                .text("b", n(&tallies[1]))));
+            let title = Message::new("board.refused-code").text("code", code);
+            lines.push(per_engine(title, &|i| {
+                tallies[i].codes.get(code).copied().unwrap_or(0).to_string()
+            }));
         }
         lines.push(String::new());
-        lines.push(say(Message::new("board.metrics-head")
-            .text("a", a)
-            .text("b", b)));
+        let mut head = vec![say(Message::new("board.measure"))];
+        for name in &names {
+            for key in ["board.total", "board.median", "board.p90", "board.max"] {
+                head.push(say(Message::new(key).text("engine", name)));
+            }
+        }
+        lines.push(row(&head));
+        lines.push(rule(1, 4 * engines.len()));
         for (name, _) in Metrics::default().fields() {
-            let stats = |t: &Tally| -> [String; 4] {
-                let values = t.values.get(name).map(Vec::as_slice).unwrap_or(&[]);
+            let mut cells = vec![name.to_string()];
+            for tally in &tallies {
+                let values = tally.values.get(name).map(Vec::as_slice).unwrap_or(&[]);
                 if values.is_empty() {
-                    return [none.clone(), none.clone(), none.clone(), none.clone()];
+                    cells.extend([none.clone(), none.clone(), none.clone(), none.clone()]);
+                    continue;
                 }
                 let total: i128 = values.iter().map(|v| i128::from(*v)).sum();
                 let q = |p| quantile(values, p).map_or(none.clone(), |v| v.to_string());
-                [total.to_string(), q(50), q(90), q(100)]
-            };
-            let [at, am, ap, ax] = stats(&tallies[0]);
-            let [bt, bm, bp, bx] = stats(&tallies[1]);
-            lines.push(say(Message::new("board.metrics-row")
-                .text("name", name)
-                .text("a-total", at)
-                .text("a-median", am)
-                .text("a-p90", ap)
-                .text("a-max", ax)
-                .text("b-total", bt)
-                .text("b-median", bm)
-                .text("b-p90", bp)
-                .text("b-max", bx)));
+                cells.extend([total.to_string(), q(50), q(90), q(100)]);
+            }
+            lines.push(row(&cells));
         }
-        let both: Vec<(&Metrics, &Metrics)> = members
-            .iter()
-            .filter_map(|e| match &e.outcomes {
-                [Outcome::Measured(x), Outcome::Measured(y)] => Some((x, y)),
-                _ => None,
-            })
-            .collect();
-        lines.push(String::new());
-        if both.is_empty() {
-            lines.push(say(Message::new("board.pairs-none")));
-        } else {
-            lines.push(say(Message::new("board.pairs-head")
-                .msg("graphs", count(both.len(), "graph"))
-                .text("a", a)
-                .text("b", b)));
-            for name in PAIRED {
-                let (mut first, mut equal, mut second) = (0, 0, 0);
-                for (x, y) in &both {
-                    match field(x, name).cmp(&field(y, name)) {
-                        std::cmp::Ordering::Less => first += 1,
-                        std::cmp::Ordering::Equal => equal += 1,
-                        std::cmp::Ordering::Greater => second += 1,
-                    }
+        for first in 0..engines.len() {
+            for second in first + 1..engines.len() {
+                let (a, b) = (&names[first], &names[second]);
+                let both: Vec<(&Metrics, &Metrics)> = members
+                    .iter()
+                    .filter_map(|e| match (&e.outcomes[first], &e.outcomes[second]) {
+                        (Outcome::Measured(x), Outcome::Measured(y)) => Some((x, y)),
+                        _ => None,
+                    })
+                    .collect();
+                lines.push(String::new());
+                if both.is_empty() {
+                    lines.push(say(Message::new("board.pairs-none")
+                        .text("a", a)
+                        .text("b", b)));
+                    continue;
                 }
-                lines.push(say(Message::new("board.pairs-row")
-                    .text("name", name)
-                    .text("a", first)
-                    .text("equal", equal)
-                    .text("b", second)));
+                lines.push(say(Message::new("board.pairs-head")
+                    .msg("graphs", count(both.len(), "graph"))
+                    .text("a", a)
+                    .text("b", b)));
+                lines.push(String::new());
+                lines.push(row(&[
+                    say(Message::new("board.measure")),
+                    say(Message::new("board.better").text("engine", a)),
+                    say(Message::new("board.equal")),
+                    say(Message::new("board.better").text("engine", b)),
+                ]));
+                lines.push(rule(1, 3));
+                for name in PAIRED {
+                    let (mut ahead, mut equal, mut behind) = (0, 0, 0);
+                    for (x, y) in &both {
+                        match field(x, name).cmp(&field(y, name)) {
+                            std::cmp::Ordering::Less => ahead += 1,
+                            std::cmp::Ordering::Equal => equal += 1,
+                            std::cmp::Ordering::Greater => behind += 1,
+                        }
+                    }
+                    lines.push(row(&[
+                        name.to_string(),
+                        ahead.to_string(),
+                        equal.to_string(),
+                        behind.to_string(),
+                    ]));
+                }
             }
         }
         for line in lines {
@@ -592,10 +630,10 @@ pub fn report(engines: &[(&str, &str)], entries: &[Entry]) -> String {
 /// The board: per corpus, one line per retained graph, each engine's rendering
 /// side by side with its crossings and bends, or its refusals.
 pub fn board_md(engines: &[(&str, &str)], entries: &[Entry], rows: &[(usize, Why)]) -> String {
-    let (a, b) = (engines[0].0, engines[1].0);
+    let names: Vec<String> = engines.iter().map(|(name, _)| name.to_string()).collect();
     let mut out = say(Message::new("board.board-title")
-        .text("a", a)
-        .text("b", b)
+        .text("a", engines[0].0)
+        .text("b", engines[1].0)
         .text("regular", REGULAR)
         .text("ahead", AHEAD));
     out.push('\n');
@@ -605,10 +643,15 @@ pub fn board_md(engines: &[(&str, &str)], entries: &[Entry], rows: &[(usize, Why
         if entry.corpus != current {
             current = entry.corpus;
             out.push('\n');
-            out.push_str(&say(Message::new("board.board-corpus")
-                .text("corpus", current)
-                .text("a", a)
-                .text("b", b)));
+            out.push_str(&say(
+                Message::new("board.board-corpus").text("corpus", current)
+            ));
+            out.push_str("\n\n");
+            let mut head = vec![say(Message::new("board.graph"))];
+            head.extend(names.iter().cloned());
+            out.push_str(&row(&head));
+            out.push('\n');
+            out.push_str(&rule(1 + names.len(), 0));
             out.push('\n');
         }
         let why = match why {
@@ -617,9 +660,9 @@ pub fn board_md(engines: &[(&str, &str)], entries: &[Entry], rows: &[(usize, Why
                 .text("engine", engines[*engine].0)
                 .text("n", gap),
         };
-        let cell = |i: usize| -> Message {
+        let cell = |i: usize| -> String {
             let kind = ENGINES[i];
-            match &entry.outcomes[i] {
+            say(match &entry.outcomes[i] {
                 Outcome::Measured(m) => Message::new("board.cell")
                     .text("engine", kind.name())
                     .text("svg", svg_path(kind, &entry.shown).display())
@@ -629,13 +672,13 @@ pub fn board_md(engines: &[(&str, &str)], entries: &[Entry], rows: &[(usize, Why
                     let codes: Vec<&str> = codes.keys().map(String::as_str).collect();
                     Message::new("board.cell-refused").text("codes", codes.join(", "))
                 }
-            }
+            })
         };
-        out.push_str(&say(Message::new("board.row")
+        let mut cells = vec![say(Message::new("board.row-graph")
             .text("graph", entry.shown.display())
-            .msg("why", why)
-            .msg("a", cell(0))
-            .msg("b", cell(1))));
+            .msg("why", why))];
+        cells.extend((0..entry.outcomes.len()).map(cell));
+        out.push_str(&row(&cells));
         out.push('\n');
     }
     out
@@ -660,7 +703,7 @@ mod tests {
         Entry {
             corpus,
             shown: Path::new(corpus).join(name),
-            outcomes: [a, b],
+            outcomes: vec![a, b],
         }
     }
 
@@ -762,6 +805,131 @@ mod tests {
         assert!(text.contains("2 graphs laid out by both"), "{text}");
         assert!(text.contains("| crossings | 1 | 1 | 0 |"), "{text}");
         assert!(text.contains("| bends | 0 | 2 | 0 |"), "{text}");
+    }
+
+    #[test]
+    fn the_report_compares_every_pair_of_engines() {
+        let three = |name: &str, a: Outcome, b: Outcome, c: Outcome| Entry {
+            corpus: "rome",
+            shown: Path::new("rome").join(name),
+            outcomes: vec![a, b, c],
+        };
+        let entries = vec![
+            three("a", measured(1), measured(3), measured(2)),
+            three("b", measured(2), measured(2), measured(0)),
+            three("c", measured(5), refused("LYT009"), measured(9)),
+            three("d", measured(4), measured(4), refused("ENG001")),
+        ];
+        let engines = [("dot", "16.1.0"), ("elk", "0.12.0"), ("foregram", "1")];
+        let text = report(&engines, &entries);
+        assert!(
+            text.contains("dot 16.1.0, elk 0.12.0, foregram 1"),
+            "{text}"
+        );
+        assert!(text.contains("| graphs | dot | elk | foregram |\n|---|---:|---:|---:|"));
+        assert!(
+            text.contains("| laid out and valid | 4 | 3 | 3 |"),
+            "{text}"
+        );
+        assert!(
+            text.contains("| refused with `ENG001` | 0 | 0 | 1 |"),
+            "{text}"
+        );
+        assert!(
+            text.contains("| refused with `LYT009` | 0 | 1 | 0 |"),
+            "{text}"
+        );
+        // dot: 1, 2, 4, 5; ELK: 2, 3, 4; foregram: 0, 2, 9.
+        assert!(
+            text.contains("| crossings | 12 | 2 | 5 | 5 | 9 | 3 | 4 | 4 | 11 | 2 | 9 | 9 |"),
+            "{text}"
+        );
+        // Each pair on the graphs both laid out: a, b, d; a, b, c; a, b.
+        let pairs = [
+            (
+                "3 graphs laid out by both dot and elk",
+                "| crossings | 1 | 2 | 0 |",
+            ),
+            (
+                "3 graphs laid out by both dot and foregram",
+                "| crossings | 2 | 0 | 1 |",
+            ),
+            (
+                "2 graphs laid out by both elk and foregram",
+                "| crossings | 0 | 0 | 2 |",
+            ),
+        ];
+        let mut from = 0;
+        for (head, row) in pairs {
+            let at = text[from..]
+                .find(head)
+                .unwrap_or_else(|| panic!("{head}: {text}"))
+                + from;
+            let table = &text[at..];
+            let row_at = table.find("| crossings |").unwrap();
+            assert!(table[row_at..].starts_with(row), "{head}: {table}");
+            from = at + 1;
+        }
+        assert!(
+            text.contains(
+                "| measure | elk better | equal | foregram better |\n|---|---:|---:|---:|"
+            ),
+            "{text}"
+        );
+
+        // A pair with no graph in common says so, by name.
+        let apart = vec![three("a", measured(1), refused("REF003"), measured(1))];
+        let text = report(&engines, &apart);
+        assert!(
+            text.contains("No graph was laid out by both dot and elk."),
+            "{text}"
+        );
+        assert!(
+            text.contains("No graph was laid out by both elk and foregram."),
+            "{text}"
+        );
+        assert!(
+            text.contains("1 graph laid out by both dot and foregram"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_sample_looks_at_the_reference_engines_only() {
+        // The own engine, third, never crosses: it brings no row of its own.
+        let entries: Vec<Entry> = (0..20)
+            .map(|i| Entry {
+                corpus: "rome",
+                shown: Path::new("rome").join(format!("g{i:02}")),
+                outcomes: vec![measured(i), measured(10), measured(0)],
+            })
+            .collect();
+        let two: Vec<Entry> = entries
+            .iter()
+            .map(|e| Entry {
+                corpus: e.corpus,
+                shown: e.shown.clone(),
+                outcomes: e.outcomes[..2].to_vec(),
+            })
+            .collect();
+        let rows = sample(&entries);
+        assert_eq!(rows, sample(&two));
+        assert!(rows.iter().all(|(_, why)| !matches!(why, Why::Ahead(2, _))));
+        // Every engine is drawn on each row.
+        let engines = [("dot", "16.1.0"), ("elk", "0.12.0"), ("foregram", "1")];
+        let text = board_md(&engines, &entries, &rows);
+        assert!(
+            text.contains("| graph | dot | elk | foregram |\n|---|---|---|---|"),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches("![foregram](svg/foregram/rome/").count(),
+            rows.len()
+        );
+        assert!(
+            text.contains("the two reference engines, dot and elk,"),
+            "{text}"
+        );
     }
 
     #[test]

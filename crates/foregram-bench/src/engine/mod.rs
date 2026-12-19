@@ -1,5 +1,6 @@
-// ForegramPM — bench: reference engines, ELK and Graphviz, at a pinned
-// version, that return their coordinates in the exchange format.
+// ForegramPM — bench: the engines it compares — the reference engines, ELK
+// and Graphviz, at a pinned version, and the product's own — which return
+// their coordinates in the exchange format.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -18,13 +19,15 @@ use foregram_graph::{Diagnostic, Graph, Layout, Message, Pos, Rect};
 /// Time allowed for an engine on one graph. ELK's driver applies the same.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// A reference engine.
+/// An engine of the benchmark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `dot`, from Graphviz.
     Dot,
     /// ELK Layered, through the bench's Java driver.
     Elk,
+    /// The product's own engine, `foregram-layout`, linked into the bench.
+    Foregram,
 }
 
 impl Kind {
@@ -32,6 +35,7 @@ impl Kind {
         match word {
             "dot" => Some(Kind::Dot),
             "elk" => Some(Kind::Elk),
+            foregram_layout::ENGINE_NAME => Some(Kind::Foregram),
             _ => None,
         }
     }
@@ -41,24 +45,38 @@ impl Kind {
         match self {
             Kind::Dot => "dot",
             Kind::Elk => "elk",
+            Kind::Foregram => foregram_layout::ENGINE_NAME,
         }
     }
 
-    /// The manifest section that pins its version.
-    pub fn section(self) -> &'static str {
+    /// The manifest section that pins its version; none for the product's
+    /// own engine, whose version is the one compiled in.
+    pub fn section(self) -> Option<&'static str> {
         match self {
-            Kind::Dot => "graphviz",
-            Kind::Elk => "elk",
+            Kind::Dot => Some("graphviz"),
+            Kind::Elk => Some("elk"),
+            Kind::Foregram => None,
+        }
+    }
+
+    /// The version of the engine a pass must run: the one the manifest
+    /// beside the cache pins, or the one compiled in.
+    pub fn pinned(self, manifest: &[u8]) -> Option<String> {
+        match self.section() {
+            Some(section) => manifest_value(manifest, section, "version"),
+            None => Some(foregram_layout::ENGINE_VERSION.to_string()),
         }
     }
 }
 
-/// An engine found in the cache, at the version the manifest pins.
+/// An engine found in the cache, at the version the manifest pins — or
+/// the product's own, which needs neither.
 #[derive(Clone, Debug)]
 pub struct Tools {
     pub kind: Kind,
     pub version: String,
-    /// `dot`: the executable; ELK: the directory of jars and classes.
+    /// `dot`: the executable; ELK: the directory of jars and classes; the
+    /// product's own engine: nothing.
     pub path: PathBuf,
 }
 
@@ -68,7 +86,8 @@ impl Tools {
     pub fn locate(kind: Kind, cache: &Path) -> Result<Tools, Diagnostic> {
         let manifest = cache.parent().unwrap_or(cache).join("manifest.txt");
         let bytes = std::fs::read(&manifest).unwrap_or_default();
-        let pinned = manifest_value(&bytes, kind.section(), "version")
+        let pinned = kind
+            .pinned(&bytes)
             .ok_or_else(|| missing(kind, &manifest))?;
         let (path, found) = match kind {
             Kind::Dot => {
@@ -81,6 +100,7 @@ impl Tools {
                 let found = elk::installed_version(&path).ok_or_else(|| missing(kind, &path))?;
                 (path, found)
             }
+            Kind::Foregram => (PathBuf::new(), pinned.clone()),
         };
         if found != pinned {
             let message = Message::new("REF002")
@@ -108,11 +128,13 @@ fn missing(kind: Kind, path: &Path) -> Diagnostic {
 pub enum Runner {
     Dot(Tools),
     Elk(elk::Process),
+    Foregram,
 }
 
 /// What a pass over one graph leaves: the layout if it could be
 /// built, the refusals — from the engine, then from the validator —, and the route
-/// ends pulled back onto their border.
+/// ends pulled back onto their border. Those of a reference engine only:
+/// the product's own engine is checked as it answers.
 pub struct Outcome {
     pub layout: Option<Layout>,
     pub diags: Vec<Diagnostic>,
@@ -124,6 +146,7 @@ impl Runner {
         match tools.kind {
             Kind::Dot => Ok(Runner::Dot(tools)),
             Kind::Elk => elk::Process::start(tools).map(Runner::Elk),
+            Kind::Foregram => Ok(Runner::Foregram),
         }
     }
 
@@ -131,17 +154,25 @@ impl Runner {
     /// a failure reads better on the file than on its absence.
     pub fn layout(&mut self, graph: &Graph) -> Outcome {
         let built = match self {
-            Runner::Dot(tools) => dot::layout(tools, graph),
-            Runner::Elk(process) => process.layout(graph),
+            Runner::Dot(tools) => dot::layout(tools, graph).map_err(|diag| vec![diag]),
+            Runner::Elk(process) => process.layout(graph).map_err(|diag| vec![diag]),
+            Runner::Foregram => {
+                foregram_layout::layout(graph, &foregram_layout::Options::default())
+            }
         };
+        let reference = !matches!(self, Runner::Foregram);
         match built {
-            Err(diag) => Outcome {
+            Err(diags) => Outcome {
                 layout: None,
-                diags: vec![diag],
+                diags,
                 fit: fit::Stats::default(),
             },
             Ok(mut layout) => {
-                let fit = fit::fit(graph, &mut layout);
+                let fit = if reference {
+                    fit::fit(graph, &mut layout)
+                } else {
+                    fit::Stats::default()
+                };
                 let diags = layout.check(graph);
                 Outcome {
                     layout: Some(layout),

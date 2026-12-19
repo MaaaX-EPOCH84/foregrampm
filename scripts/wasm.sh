@@ -6,8 +6,8 @@
 # Usage: scripts/wasm.sh
 #
 # Compiles `foregram-graph`, `foregram-render` (without the `png` feature),
-# `foregram-source` and `foregram-merise` for `wasm32-unknown-unknown`, with no
-# particular flag. Only compilation is held: nothing is run, no web API is
+# `foregram-source`, `foregram-merise` and `foregram-layout` for
+# `wasm32-unknown-unknown`, with no particular flag. Only compilation is held: nothing is run, no web API is
 # exposed.
 # The target is never installed here; if it is missing, the script says so.
 #
@@ -28,8 +28,8 @@ fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-if cargo build --target "$target" -p foregram-graph -p foregram-render -p foregram-source -p foregram-merise; then
-  echo "wasm: foregram-graph, foregram-render, foregram-source and foregram-merise build for $target"
+if cargo build --target "$target" -p foregram-graph -p foregram-render -p foregram-source -p foregram-merise -p foregram-layout; then
+  echo "wasm: foregram-graph, foregram-render, foregram-source, foregram-merise and foregram-layout build for $target"
 else
   echo "wasm: build for $target failed" >&2
   exit 1

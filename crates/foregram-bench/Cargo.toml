@@ -14,6 +14,8 @@ publish.workspace = true
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }
+# The product's own engine, third engine of the benchmark.
+foregram-layout = { path = "../foregram-layout" }
 foregram-render = { path = "../foregram-render", features = ["png"] }
 # GraphML of Rome and North: read-only tree, position of every element.
 roxmltree = "0.21.1"

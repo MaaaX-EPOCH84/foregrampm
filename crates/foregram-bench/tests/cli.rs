@@ -369,9 +369,11 @@ fn a_refused_model_says_where_in_the_mcd() {
 // ------------------------------------------------------------------- Board
 
 /// The board's fixture set: four small corpora written here, their placements
-/// by dot and ELK, frozen, and what the board must draw from them. The placement of
-/// `elk-models/e2.elkt` by dot is removed and its `REF003` failure written by
-/// hand in `failures.txt`: an engine that returned nothing.
+/// by dot, ELK and the product's own engine, frozen, and what the board must
+/// draw from them. The placement of `elk-models/e2.elkt` by dot is removed and
+/// its `REF003` failure written by hand in `failures.txt`: an engine that
+/// returned nothing. The placements of the own engine are those it gives
+/// today: a test replays them.
 fn board_data(name: &str) -> String {
     format!("{}/tests/data/board/{name}", env!("CARGO_MANIFEST_DIR"))
 }
@@ -424,7 +426,8 @@ fn the_board_is_written_as_expected_and_again_the_same() {
         let expected = std::fs::read_to_string(board_data(&format!("expected/{name}"))).unwrap();
         assert_eq!(written, expected, "{name}");
     }
-    // One rendering per measured placement: dot has none for elk-models.
+    // One rendering per measured placement: dot has none for elk-models,
+    // the own engine none for the graph with ports.
     let mut svgs = Vec::new();
     files_under(&out.join("svg"), &out, &mut svgs);
     svgs.sort();
@@ -441,6 +444,11 @@ fn the_board_is_written_as_expected_and_again_the_same() {
             "svg/elk/north/n1.svg",
             "svg/elk/rome/r1.svg",
             "svg/elk/rome/r2.svg",
+            "svg/foregram/elk-models/e2.svg",
+            "svg/foregram/mcd/gestpret.svg",
+            "svg/foregram/north/n1.svg",
+            "svg/foregram/rome/r1.svg",
+            "svg/foregram/rome/r2.svg",
         ]
     );
     // A second pass renders the same bytes, and leaves no rendering
@@ -519,10 +527,110 @@ fn a_board_with_a_layout_from_another_engine_version_writes_nothing() {
     assert_eq!(code, 2);
     assert!(
         err.starts_with(&format!(
-            "{}: laid out by elk 0.11.0, the manifest pins elk 0.12.0\n",
+            "{}: laid out by elk 0.11.0, the board expects elk 0.12.0\n",
             path.display()
         )),
         "{err}"
     );
     assert!(!out.exists());
+}
+
+#[test]
+fn a_board_with_a_layout_from_another_version_of_the_own_engine_writes_nothing() {
+    let dir = scratch("board-own-version");
+    let layouts = dir.join("layouts");
+    copy_dir(std::path::Path::new(&board_data("layouts")), &layouts);
+    let path = layouts.join("foregram/north/n1.layout.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let current = format!("\"name\": \"foregram\", \"version\": \"{OWN_VERSION}\"");
+    assert!(text.contains(&current), "{text}");
+    let other = "\"name\": \"foregram\", \"version\": \"0\"";
+    std::fs::write(&path, text.replace(&current, other)).unwrap();
+    let out = dir.join("out");
+    let (code, _, err) = run(&[
+        "board",
+        &board_data("cache"),
+        &out.display().to_string(),
+        "--layouts",
+        &layouts.display().to_string(),
+    ]);
+    assert_eq!(code, 2);
+    assert!(
+        err.starts_with(&format!(
+            "{}: laid out by foregram 0, the board expects foregram {OWN_VERSION}\n",
+            path.display()
+        )),
+        "{err}"
+    );
+    assert!(!out.exists());
+}
+
+// -------------------------------------------------------- The own engine
+
+/// The version of the product's own engine, written in its layouts.
+const OWN_VERSION: &str = "1";
+
+#[test]
+fn the_own_engine_needs_no_cache_and_replays_its_frozen_layouts() {
+    // No engine to find: the cache may not even exist.
+    let nowhere = scratch("own-engine").join("no-cache").display().to_string();
+    for (graph, layout) in [
+        ("cache/rome/r1.graphml", "rome/r1"),
+        ("cache/rome/r2.graphml", "rome/r2"),
+        ("cache/north/n1.graphml", "north/n1"),
+        ("cache/elk-models/e2.elkt", "elk-models/e2"),
+        ("mcd/gestpret.mcd", "mcd/gestpret"),
+    ] {
+        let graph = board_data(graph);
+        let (code, stdout, err) = run(&["layout", "foregram", &nowhere, &graph]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err, format!("{graph}: laid out by foregram, valid\n"));
+        let frozen = board_data(&format!("layouts/foregram/{layout}.layout.json"));
+        assert_eq!(stdout, std::fs::read_to_string(frozen).unwrap(), "{layout}");
+        assert!(
+            stdout.contains(&format!(
+                "\"engine\": {{\"name\": \"foregram\", \"version\": \"{OWN_VERSION}\""
+            )),
+            "{stdout}"
+        );
+    }
+}
+
+#[test]
+fn the_own_engine_refuses_a_port_and_a_container_with_a_code() {
+    let nowhere = scratch("own-engine-refusal").display().to_string();
+    // The graph with a port of the board, refused as its `failures.txt` says.
+    let graph = board_data("cache/elk-models/e1.elkt");
+    let (code, stdout, err) = run(&["layout", "foregram", &nowhere, &graph]);
+    assert_eq!(code, 1);
+    assert_eq!(stdout, "");
+    let listed = std::fs::read_to_string(board_data("layouts/foregram/failures.txt")).unwrap();
+    assert_eq!(
+        listed,
+        "elk-models/e1.elkt:2:1: error[ENG002]: node \"a\" has ports, which this engine does not lay out yet\n"
+    );
+    assert!(
+        err.contains("error[ENG002]: node \"a\" has ports, which this engine does not lay out yet"),
+        "{err}"
+    );
+    let dir = scratch("own-engine-container");
+    let nested = write(
+        &dir.join("nested.elkt"),
+        "node outer {\n  node inner { layout [size: 10, 5] }\n}\n",
+    );
+    let (code, stdout, err) = run(&["layout", "foregram", &nowhere, &nested]);
+    assert_eq!(code, 1);
+    assert_eq!(stdout, "");
+    assert!(
+        err.contains("error[ENG001]: node \"outer\" contains other nodes, which this engine does not lay out yet"),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_unknown_engine_is_a_wrong_call() {
+    let (code, stdout, err) = run(&["layout", "neato", "cache", "g.graphml"]);
+    assert_eq!(code, 2);
+    assert_eq!(stdout, "");
+    assert!(err.starts_with("usage: foregram-bench"), "{err}");
 }

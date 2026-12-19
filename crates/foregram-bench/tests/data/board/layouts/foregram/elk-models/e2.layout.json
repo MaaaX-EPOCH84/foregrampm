@@ -1,0 +1,13 @@
+{
+  "format": "foregram-layout",
+  "version": 2,
+  "graph": "e2",
+  "engine": {"name": "foregram", "version": "1", "options": "node_gap=4000 layer_gap=8000 edge_gap=2000 label_gap=500"},
+  "nodes": [
+    {"id": "a", "x": 0, "y": 0},
+    {"id": "b", "x": 12000, "y": 0}
+  ],
+  "edges": [
+    {"id": "e1", "route": [[4000, 1500], [12000, 1500]]}
+  ]
+}

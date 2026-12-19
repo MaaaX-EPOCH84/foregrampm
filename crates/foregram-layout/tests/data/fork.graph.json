@@ -1,0 +1,14 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "fork",
+  "nodes": [
+    {"id": "a", "width": 6000, "height": 4000},
+    {"id": "b", "width": 4000, "height": 2000},
+    {"id": "c", "width": 4000, "height": 2000}
+  ],
+  "edges": [
+    {"id": "ab", "source": "a", "target": "b", "labels": [{"width": 2000, "height": 1000, "at": "source"}]},
+    {"id": "ac", "source": "a", "target": "c"}
+  ]
+}

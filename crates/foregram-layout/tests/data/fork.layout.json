@@ -1,0 +1,15 @@
+{
+  "format": "foregram-layout",
+  "version": 2,
+  "graph": "fork",
+  "engine": {"name": "foregram", "version": "1", "options": "node_gap=4000 layer_gap=8000 edge_gap=2000 label_gap=500"},
+  "nodes": [
+    {"id": "a", "x": 0, "y": 2000},
+    {"id": "b", "x": 14000, "y": 0},
+    {"id": "c", "x": 14000, "y": 6000}
+  ],
+  "edges": [
+    {"id": "ab", "route": [[6000, 3333], [14000, 1000]], "labels": [[6500, 2395]]},
+    {"id": "ac", "route": [[6000, 4666], [14000, 7000]]}
+  ]
+}

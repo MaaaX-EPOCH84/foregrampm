@@ -380,6 +380,7 @@ fn every_catalogue_entry_is_reached_and_none_is_dead() {
         "foregram-source/src/lex.rs",
         "foregram-source/src/parse.rs",
         "foregram-merise/src/read.rs",
+        "foregram-layout/src/lib.rs",
     ] {
         let path = format!("{}/../{name}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).unwrap();
@@ -440,6 +441,7 @@ fn bench_only(key: &str) -> bool {
 /// Every code family, three capital letters each.
 const FAMILIES: &[&str] = &[
     "JSN", "SCH", "GPH", "LYT", "GML", "ELK", "MCD", "REF", "DRW", "FNT", "INT", "SRC", "MER",
+    "ENG",
 ];
 /// The families of the bench's imports and reference engines.
 const BENCH: &[&str] = &["GML", "ELK", "MCD", "REF"];

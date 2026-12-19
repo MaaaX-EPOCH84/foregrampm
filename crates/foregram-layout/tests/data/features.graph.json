@@ -1,0 +1,23 @@
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "features",
+  "nodes": [
+    {"id": "start", "width": 6000, "height": 3000},
+    {"id": "check", "width": 5000, "height": 3000},
+    {"id": "work", "width": 8000, "height": 4000},
+    {"id": "retry", "width": 5000, "height": 3000},
+    {"id": "done", "width": 6000, "height": 3000},
+    {"id": "note", "width": 4000, "height": 2000}
+  ],
+  "edges": [
+    {"id": "e1", "source": "start", "target": "check"},
+    {"id": "e2", "source": "check", "target": "work", "labels": [{"width": 2400, "height": 1400, "at": "source"}, {"width": 2400, "height": 1400, "at": "target"}]},
+    {"id": "e3", "source": "work", "target": "done", "labels": [{"width": 3000, "height": 1400, "at": "center"}]},
+    {"id": "e4", "source": "start", "target": "done"},
+    {"id": "e5", "source": "work", "target": "retry"},
+    {"id": "e6", "source": "retry", "target": "check"},
+    {"id": "e7", "source": "work", "target": "work", "labels": [{"width": 2000, "height": 1400, "at": "center"}]},
+    {"id": "e8", "source": "check", "target": "done", "source_side": "south", "target_side": "south"}
+  ]
+}

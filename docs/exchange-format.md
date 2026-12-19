@@ -31,7 +31,7 @@ Two executables read and write these files. **`foregram`**, the product
 command line, reads the exchange format only: it validates, rewrites in
 canonical form, measures and draws. **`foregram-bench`** converts the
 third-party formats (GraphML, ELK text, conceptual data models) into the
-exchange format and drives the reference engines. A converted graph goes
+exchange format and drives the engines it compares. A converted graph goes
 from one to the other through the standard input:
 
 ```
@@ -325,6 +325,7 @@ family was once a single letter; the numbers did not change:
 | `V` | `DRW` | rendering (drawing) |
 | — | `FNT` | embedded font, new with the text of diagrams |
 | — | `INT` | internal errors, new with the three-letter families |
+| — | `ENG` | layout engine, new with the first engine |
 
 The source format has its own family, `SRC`, formerly `T`, documented
 in [`source-format.md`](source-format.md).
@@ -703,7 +704,8 @@ foregram-bench layout <engine> <cache> <graph>
 foregram-bench layout-corpus <engine> <cache> <out>
 ```
 
-`<engine>` is `dot` or `elk`. `layout` takes one graph — a `.graph.json`, or
+`<engine>` is `dot` or `elk` — or `foregram`, the product's own engine,
+described in the next section and run the same way. `layout` takes one graph — a `.graph.json`, or
 a `.graphml`, `.elkt` or `.mcd` file converted on the fly —, lays it out and
 writes the layout on the standard output, in canonical form, refused or not;
 refusals go on the error output. `layout-corpus` lays out every graph of Rome,
@@ -783,6 +785,136 @@ is not square; it also rejects a few compound graphs of its own test corpus.
 | REF005 | Engine output not understood |
 | REF006 | Number in the output that cannot be carried in hundredths of a pixel |
 | REF007 | ELK changed the size of a leaf |
+
+## Layout engine
+
+The product has its own layout engine, the crate `foregram-layout`. It
+takes a graph and returns its layout, the one the validator accepts for
+that graph:
+
+```
+layout(&graph, &Options::default())
+```
+
+Like the other product crates it reads no file, clock or environment and
+computes in integers: the same graph and the same options give the same
+bytes on every machine. It is the third engine of the benchmark, under
+the name `foregram`:
+
+```
+foregram-bench layout foregram <cache> <graph>
+```
+
+It needs nothing from the cache, which may be any path.
+
+**What it does.** This first engine is a simple one, the base the next
+ones are measured against:
+
+1. **Layers.** The nodes are cut into layers along `direction` — `right`
+   when the graph gives none —, each node one layer after the last of
+   those that lead to it. A node nothing leads to is then moved next to
+   the first node it leads to. An edge that closes a cycle is turned
+   round for the time of the cut: the one that, walking the graph depth
+   first from each node in file order, leads back to a node still being
+   walked. It is drawn from its source to its target all the same.
+2. **Order.** In each layer the nodes are sorted by the barycentre of
+   their neighbours in the layer beside it, down the layers then up, eight
+   times at most; the order with the fewest crossings met is kept. An
+   edge that skips layers counts in each layer it crosses.
+3. **Coordinates.** Each layer is as long as its longest node, its nodes
+   centred in it. Across the layers, a node is moved towards the middle of
+   its neighbours as far as its order in the layer and the gaps allow.
+4. **Routes.** A route is a polyline. An edge leaves its node straight
+   along the direction, slants only between two layers, where no node
+   stands, crosses a layer it skips straight, at a point kept free for it,
+   and enters its target straight. On a side of a node, the edges attach
+   at even intervals, **in the order of what stands at their other end**:
+   edges that leave a node side by side do not cross at once. A loop goes
+   out of its node, by the side after it across the layers, and comes
+   back; a second loop of the node stays inside the first.
+5. **Labels.** A label is centred on its route, between two layers: after
+   the source, before the target, or in the middle of the edge, as its
+   anchor says; the labels of one anchor follow one another from the
+   source to the target in the order of the graph. The layers move apart
+   where labels need the room.
+
+**What the author pins down.** A side imposed on an end of an edge is
+honoured: the route leaves or reaches the node by that side, a loop goes
+round its node to it. The `layer` and `order` imposed on a node are not
+honoured yet; the metrics count what that costs, as for the reference
+engines.
+
+**What it refuses.** The engine lays out flat graphs. A node that
+contains others, or that has ports, is refused with its code and its
+position, one refusal per node; a graph that is not valid gets the
+refusals of the validator instead. The next engines lift these refusals.
+
+**Options.** Four gaps, in hundredths of a pixel. A gap below zero is read
+as zero.
+
+| Option | Default | Between |
+|---|---:|---|
+| `node_gap` | 4000 | two nodes that follow one another in a layer |
+| `layer_gap` | 8000 | a layer and the next, where no label asks for more |
+| `edge_gap` | 2000 | an edge that crosses a layer and its neighbours there; also how far a loop goes out of its node |
+| `label_gap` | 500 | a label and what comes before and after it along its edge |
+
+The layout's `engine` records the name, `foregram`, the version of the
+algorithm, which changes whenever a graph may get another layout than
+before, and the options as they were read. The layout starts at the
+origin: no coordinate is below zero.
+
+**An example.** This graph, `fork.graph.json`:
+
+```json
+{
+  "format": "foregram-graph",
+  "version": 2,
+  "name": "fork",
+  "nodes": [
+    {"id": "a", "width": 6000, "height": 4000},
+    {"id": "b", "width": 4000, "height": 2000},
+    {"id": "c", "width": 4000, "height": 2000}
+  ],
+  "edges": [
+    {"id": "ab", "source": "a", "target": "b", "labels": [{"width": 2000, "height": 1000, "at": "source"}]},
+    {"id": "ac", "source": "a", "target": "c"}
+  ]
+}
+```
+
+is laid out as:
+
+```json
+{
+  "format": "foregram-layout",
+  "version": 2,
+  "graph": "fork",
+  "engine": {"name": "foregram", "version": "1", "options": "node_gap=4000 layer_gap=8000 edge_gap=2000 label_gap=500"},
+  "nodes": [
+    {"id": "a", "x": 0, "y": 2000},
+    {"id": "b", "x": 14000, "y": 0},
+    {"id": "c", "x": 14000, "y": 6000}
+  ],
+  "edges": [
+    {"id": "ab", "route": [[6000, 3333], [14000, 1000]], "labels": [[6500, 2395]]},
+    {"id": "ac", "route": [[6000, 4666], [14000, 7000]]}
+  ]
+}
+```
+
+`b` and `c` share the second layer, 40 pixels apart; `a` is centred on
+them. The two edges leave `a` at a third and at two thirds of its east
+side, in the order of `b` and `c`, and the label of the first one follows
+its route.
+
+### Codes
+
+| Code | Refusal |
+|---|---|
+| ENG001 | Node that contains other nodes: this engine lays out flat graphs |
+| ENG002 | Node that has ports: this engine lays out graphs without ports |
+| ENG003 | Layout that goes beyond the coordinates of the format |
 
 ## Metrics
 
@@ -1013,31 +1145,32 @@ which reads or is a broken build.
 
 ## Board and report
 
-One command lays out every corpus with both reference engines, measures
-every layout and writes what compares them:
+One command lays out every corpus with both reference engines and with the
+product's own, measures every layout and writes what compares them:
 
 ```
 foregram-bench board <cache> <out> [--layouts <dir>]
 ```
 
-Without `--layouts`, the command first runs `layout-corpus` for `dot` then
-for `elk` into `<out>/layouts/`, which takes minutes. With it, it reads the
+Without `--layouts`, the command first runs `layout-corpus` for `dot`, for
+`elk` then for `foregram` into `<out>/layouts/`, which takes minutes. With it, it reads the
 layouts that `layout-corpus` already wrote into `<dir>`, failures included.
 In both cases it then writes into `<out>`:
 
 | File | Content |
 |---|---|
 | `metrics.json` | Every graph and engine: its metrics, or its refusals counted by code |
-| `report.md` | Per corpus: graphs laid out and refused, refusals by code, four statistics per measure and per engine, and the comparison on the graphs both engines laid out |
-| `board.md` | Per corpus, a sample of graphs, each drawn by both engines side by side, with its crossings and bends |
+| `report.md` | Per corpus: graphs laid out and refused, refusals by code, four statistics per measure and per engine, and, for each pair of engines, the comparison on the graphs both laid out |
+| `board.md` | Per corpus, a sample of graphs, each drawn by every engine side by side, with its crossings and bends |
 | `svg/<engine>/<corpus>/…svg` | The drawings of the board, with the neutral look; replaced as a whole on every run |
 
 **Outcomes.** A graph is laid out by an engine when its layout file exists
 and passes the check against the graph; it is refused otherwise, with the
 codes of the check, of the import, or of `failures.txt` when the engine gave
 no layout. A layout neither present nor listed among the failures, or
-written by another engine version than the one the manifest pins, would make
-the board wrong: the command then writes nothing and exits with code 2.
+written by another engine version than the one the board expects — the one
+the manifest pins, or for the product's own engine the one compiled into the
+bench —, would make the board wrong: the command then writes nothing and exits with code 2.
 Failures of the engines are data, not errors: the command exits with code 0.
 
 **`metrics.json`** is in the strict JSON of this format. The engines and their
@@ -1049,7 +1182,8 @@ versions come first, then one line per graph and engine, in path order:
   "version": 1,
   "engines": [
     {"name": "dot", "version": "16.1.0"},
-    {"name": "elk", "version": "0.12.0"}
+    {"name": "elk", "version": "0.12.0"},
+    {"name": "foregram", "version": "1"}
   ],
   "results": [
     {"corpus": "rome", "graph": "rome/r1.graphml", "engine": "dot", "metrics": {"crossings": 1, …}},
@@ -1070,16 +1204,19 @@ number of refusals with it.
 out: the total, the median, the 90th percentile and the maximum. Quantiles
 take the nearest rank, without interpolation, so they are always values that
 were measured: the median is the value of rank ⌈n/2⌉ in increasing order,
-the 90th percentile that of rank ⌈9n/10⌉. **The comparison** counts, over the
-graphs laid out by both engines only, how often each engine has the lower
-value, or both the same, for crossings, bends, edge length and area. An
-engine that fails on the hard graphs would otherwise look better on the rest.
+the 90th percentile that of rank ⌈9n/10⌉. **The comparison** counts, for each
+pair of engines and over the graphs laid out by both only, how often each
+engine has the lower value, or both the same, for crossings, bends, edge
+length and area. An engine that fails on the hard graphs would otherwise
+look better on the rest.
 
 **The sample** of the board is fixed, without randomness: per corpus, 8
 graphs at regular intervals in path order (the graph of rank ⌊k·n/8⌋ for k
-from 0 to 7), all of them when there are 8 or fewer; then, for each engine,
-the 3 other graphs, laid out by both, on which that engine is furthest ahead
-in crossings, widest gap first, path order between equal gaps.
+from 0 to 7), all of them when there are 8 or fewer; then, for each of the
+two reference engines, the 3 other graphs, laid out by both, on which that
+engine is furthest ahead of the other in crossings, widest gap first, path
+order between equal gaps. The product's own engine is drawn on the same
+rows: the sample does not move when an engine is added.
 
 Nothing written depends on the machine, the date or the time taken: the same
 layouts give the same bytes.
@@ -1092,6 +1229,18 @@ layout engine starts from. The layouts and `metrics.json` of that run are not
 versioned: `board` regenerates them byte for byte, which `digest.txt`
 verifies. The bar is recorded again whenever an engine version in the
 manifest changes, or the corpora, or the metrics.
+
+**The figures of the product's own engine** are recorded beside the bar,
+under `corpus/engine/`: the `report.md` of a run of `board` with the three
+engines, its `digest.txt`, and a `README.md` that dates the run and says
+what the engine refuses. They are recorded again whenever the version of
+the engine changes.
+
+Since `board` runs three engines, its `report.md`, `metrics.json` and
+`board.md` are no longer those of the bar, which was recorded with two.
+Until the bar is recorded again, a run reproduces it on the four groups
+that hold the references — `layouts/dot`, `layouts/elk`, `svg/dot` and
+`svg/elk` — whose lines are the same in both `digest.txt`.
 
 ## Determinism
 
