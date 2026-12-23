@@ -1,0 +1,15 @@
+{
+  "format": "foregram-layout",
+  "version": 2,
+  "graph": "gestpret",
+  "engine": {"name": "foregram", "version": "1", "options": "node_gap=4000 layer_gap=8000 edge_gap=2000 label_gap=500"},
+  "nodes": [
+    {"id": "MEMBRE", "x": 0, "y": 0},
+    {"id": "MATERIEL", "x": 439, "y": 15760},
+    {"id": "PRET", "x": 16178, "y": 9860}
+  ],
+  "edges": [
+    {"id": "PRET.MEMBRE", "route": [[8178, 5880], [16178, 12460]], "labels": [[8678, 6222]]},
+    {"id": "PRET.MATERIEL", "route": [[7739, 21640], [8178, 21640], [16178, 15060]], "labels": [[8678, 19697]]}
+  ]
+}

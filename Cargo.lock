@@ -87,6 +87,7 @@ dependencies = [
  "foregram-graph",
  "foregram-render",
  "foregram-source",
+ "png",
 ]
 
 [[package]]

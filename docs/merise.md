@@ -5,8 +5,8 @@ exists in a business and how it relates, before any table is chosen:
 **entities**, the **associations** that relate them, and the
 **properties** both carry. This document fixes how a CDM is written in a
 [source file](source-format.md), what each line means, and what is
-refused. It fixes nothing about the drawing — sizes, layout and look
-have their own rules.
+refused, then how the model becomes a graph to lay out and a drawing. The
+layout itself is not fixed here: it belongs to the engine.
 
 The grammar of the file — braces, comments, strings, identifiers,
 `@` lines — belongs to the source format and is not repeated here. The
@@ -492,6 +492,58 @@ exchange format, `SCH007` or `SCH008`, at the element or the link. A
 character the font does not draw is refused with `FNT001`, as by
 `check`, but at the element for a name and at the property, the lowering
 having the model and no longer the file.
+
+## Drawing
+
+Once an engine has placed the graph, the model is drawn in the look of the
+notation, in colour. The drawing is a function of the library,
+`Drawing::picture` of `foregram-merise`: it takes the layout, checked
+against the graph, and gives a picture of `foregram-render`, which writes
+itself as SVG or as PNG — see
+[Pictures](exchange-format.md#pictures-in-colour). It measures nothing:
+every text stands where the lowering put it.
+
+An **entity** is a white box with a blue border and its name in white on a
+blue band, the band sharing the two round corners of the top and ending on
+a straight line; under it the properties, those of the identifier in bold
+and underlined. An **association** is a tinted box with an orange border,
+rounder than an entity, its name in orange, without a band: the two kinds
+differ by their shape as well as by their colour, and stay apart on a grey
+print. A **link** is a plain line, without an arrowhead, a CDM having no
+direction to show; its **cardinality** stands on it, against the entity,
+on a small plate of the colour of the sheet which interrupts the line.
+
+Every value is a field of one look, `Look`, the one the text was measured
+with; this is its default:
+
+| Of the drawing | Value |
+|---|---|
+| margin around the drawing | 10 px |
+| sheet, and plate of a cardinality | `#ffffff` |
+| border of a box | 1 px |
+| corner of an entity | 5 px |
+| border and band of an entity | `#3b6ea5` |
+| inside of an entity | `#ffffff` |
+| name of an entity | `#ffffff` |
+| corner of an association | 12 px |
+| border and name of an association | `#c2410c` |
+| inside of an association | `#fff7ed` |
+| properties, and line under the identifier | `#1f2933` |
+| from the baseline to the line under it | 2 px |
+| line under the identifier | 0.6 px |
+| link | `#9aa5b1` |
+| width of a link | 1.4 px |
+| cardinality | `#3e4c59` |
+
+A corner is never rounder than half the smaller side of its box. A length
+of this table is taken between zero and a million pixels.
+
+The layers of the picture, from the bottom to the top, are the classes of
+the SVG: `link`, `plate`, `cardinality`, `entity`, `band`,
+`entity-border`, `association`, `entity-name`, `association-name`,
+`property`, `identifier` — the lines under the properties. The border of
+an entity, an association and a link carry their identifier in a
+`<title>`.
 
 ## Examples
 

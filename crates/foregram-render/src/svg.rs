@@ -1,4 +1,4 @@
-// ForegramPM — SVG output for a scene.
+// ForegramPM — SVG output for a scene and for a picture.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use foregram_graph::{Diagnostic, Point, Pos, Rect, Segment};
 
 use crate::font::{Font, Weight};
+use crate::picture::{Color, Picture};
 use crate::scene::{Class, Scene, Shape, Style, Text};
 
 /// The SVG of a scene: coordinates in pixels, written from hundredths of a
@@ -20,75 +21,146 @@ pub(crate) fn write(
     style: &Style,
     fonts: &BTreeMap<Weight, Font>,
 ) -> Result<String, Diagnostic> {
-    let mut out = String::new();
-    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str(&format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n",
-        px(scene.view.width),
-        px(scene.view.height),
-        px(scene.view.x),
-        px(scene.view.y),
-        px(scene.view.width),
-        px(scene.view.height)
-    ));
-    out.push_str(&format!("<title>{}</title>\n", escape(&scene.title)));
-    out.push_str(&stylesheet(style, &faces(scene, fonts)?));
+    let mut out = head(&scene.title, scene.view);
+    out.push_str(&stylesheet(style, &faces(scene.texts(), fonts)?));
     for item in &scene.items {
-        if let Shape::Text(text) = &item.shape
-            && !text.drawn()
-        {
-            continue;
-        }
-        let class = item.class.name();
-        let title = item
-            .title
-            .as_deref()
-            .map(|t| format!("<title>{}</title>", escape(t)));
-        let open = match &item.shape {
-            Shape::Rect(rect) => rect_attrs(*rect, class),
-            Shape::Route(route) => format!("<path class=\"{class}\" d=\"{}\"", path(route)),
-            Shape::Polygon(points) => {
-                format!("<polygon class=\"{class}\" points=\"{}\"", list(points))
-            }
-            Shape::Text(text) => text_attrs(text, class),
-        };
-        let content = match &item.shape {
-            Shape::Text(text) => escape(&text.text),
-            _ => String::new(),
-        };
-        match title {
-            Some(title) => {
-                out.push_str(&format!("{open}>{title}{content}</{}>\n", tag(&item.shape)))
-            }
-            None if content.is_empty() => out.push_str(&format!("{open}/>\n")),
-            None => out.push_str(&format!("{open}>{content}</{}>\n", tag(&item.shape))),
-        }
+        let class = Some(item.class.name());
+        out.push_str(&element(&item.shape, class, item.title.as_deref()));
     }
     out.push_str("</svg>\n");
     Ok(out)
 }
 
+/// The SVG of a picture: the sheet, then a group per layer that has a shape,
+/// its class and its paint on the group, inherited by its shapes. A rule on
+/// the class wins over these attributes, so a page can still restyle a
+/// layer. The only rule written is that of the texts, with their fonts.
+pub(crate) fn write_picture(
+    picture: &Picture,
+    fonts: &BTreeMap<Weight, Font>,
+) -> Result<String, Diagnostic> {
+    let mut out = head(&picture.title, picture.view);
+    let faces = faces(picture.texts(), fonts)?;
+    if !faces.is_empty() {
+        out.push_str(&format!(
+            "<style>\n{faces}.{}{{stroke:none;{FAMILY}}}\n</style>\n",
+            Class::Text.name()
+        ));
+    }
+    out.push_str(&format!(
+        "{} fill=\"{}\"/>\n",
+        rect_attrs(picture.view, Some(Class::Sheet.name())),
+        color(picture.sheet)
+    ));
+    for layer in &picture.layers {
+        let mut shapes = String::new();
+        for mark in &layer.marks {
+            let class = match mark.shape {
+                Shape::Text(_) => Some(Class::Text.name()),
+                _ => None,
+            };
+            shapes.push_str(&element(&mark.shape, class, mark.title.as_deref()));
+        }
+        if shapes.is_empty() {
+            continue;
+        }
+        let fill = match layer.paint.fill {
+            Some(fill) => color(fill),
+            None => "none".to_string(),
+        };
+        let stroke = match layer.paint.line() {
+            Some(stroke) => format!(
+                " stroke=\"{}\" stroke-width=\"{}\" stroke-linejoin=\"round\"",
+                color(stroke.color),
+                px(stroke.width)
+            ),
+            None => String::new(),
+        };
+        out.push_str(&format!(
+            "<g class=\"{}\" fill=\"{fill}\"{stroke}>\n{shapes}</g>\n",
+            layer.class
+        ));
+    }
+    out.push_str("</svg>\n");
+    Ok(out)
+}
+
+/// The start of the file: the declaration, the `<svg>` of a view, the title.
+fn head(title: &str, view: Rect) -> String {
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    out.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n",
+        px(view.width),
+        px(view.height),
+        px(view.x),
+        px(view.y),
+        px(view.width),
+        px(view.height)
+    ));
+    out.push_str(&format!("<title>{}</title>\n", escape(title)));
+    out
+}
+
+/// The line of a shape, with its class and its tooltip; nothing for a text
+/// that is not drawn.
+fn element(shape: &Shape, class: Option<&str>, title: Option<&str>) -> String {
+    let open = match shape {
+        Shape::Rect(rect) => rect_attrs(*rect, class),
+        Shape::Route(route) => format!("<path{} d=\"{}\"", class_attr(class), path(route)),
+        Shape::Polygon(points) => {
+            format!("<polygon{} points=\"{}\"", class_attr(class), list(points))
+        }
+        Shape::Text(text) if !text.drawn() => return String::new(),
+        Shape::Text(text) => text_attrs(text, class),
+    };
+    let content = match shape {
+        Shape::Text(text) => escape(&text.text),
+        _ => String::new(),
+    };
+    match title {
+        Some(title) => format!(
+            "{open}><title>{}</title>{content}</{}>\n",
+            escape(title),
+            tag(shape)
+        ),
+        None if content.is_empty() => format!("{open}/>\n"),
+        None => format!("{open}>{content}</{}>\n", tag(shape)),
+    }
+}
+
+/// The class attribute, or nothing.
+fn class_attr(class: Option<&str>) -> String {
+    match class {
+        Some(class) => format!(" class=\"{class}\""),
+        None => String::new(),
+    }
+}
+
 /// The attributes of a text: the start of its baseline, its size, and its
 /// weight when bold. Spaces are kept as written, so that the text keeps the
 /// width it was measured with.
-fn text_attrs(text: &Text, class: &str) -> String {
+fn text_attrs(text: &Text, class: Option<&str>) -> String {
     let weight = match text.weight {
         Weight::Regular => "",
         Weight::Bold => " font-weight=\"700\"",
     };
     format!(
-        "<text class=\"{class}\" x=\"{}\" y=\"{}\" font-size=\"{}\"{weight} xml:space=\"preserve\"",
+        "<text{} x=\"{}\" y=\"{}\" font-size=\"{}\"{weight} xml:space=\"preserve\"",
+        class_attr(class),
         px(text.origin.x),
         px(text.origin.y),
         px(text.size)
     )
 }
 
-/// The `@font-face` rules of the scene: one per weight its texts use, the
+/// The `@font-face` rules of the drawn texts: one per weight they use, the
 /// subset of that weight holding their characters, in base 64.
-fn faces(scene: &Scene, fonts: &BTreeMap<Weight, Font>) -> Result<String, Diagnostic> {
+fn faces<'a>(
+    texts: impl Iterator<Item = &'a Text>,
+    fonts: &BTreeMap<Weight, Font>,
+) -> Result<String, Diagnostic> {
     let mut chars: BTreeMap<Weight, String> = BTreeMap::new();
-    for text in scene.texts() {
+    for text in texts {
         chars.entry(text.weight).or_default().push_str(&text.text);
     }
     let mut out = String::new();
@@ -121,9 +193,10 @@ fn tag(shape: &Shape) -> &'static str {
     }
 }
 
-fn rect_attrs(rect: Rect, class: &str) -> String {
+fn rect_attrs(rect: Rect, class: Option<&str>) -> String {
     format!(
-        "<rect class=\"{class}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+        "<rect{} x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+        class_attr(class),
         px(rect.x),
         px(rect.y),
         px(rect.width),
@@ -189,11 +262,8 @@ fn stylesheet(style: &Style, faces: &str) -> String {
         out.push_str(&format!(".{}{{{rule}}}\n", class.name()));
     }
     if !faces.is_empty() {
-        // A font the viewer substitutes for the embedded one, when it ignores
-        // it, is kept from kerning and ligatures: the embedded subset has no
-        // table for either.
         out.push_str(&format!(
-            ".{}{{fill:{};font-family:\"Lato\",sans-serif;font-kerning:none;font-variant-ligatures:none}}\n",
+            ".{}{{fill:{};{FAMILY}}}\n",
             Class::Text.name(),
             gray(style.ink)
         ));
@@ -201,6 +271,12 @@ fn stylesheet(style: &Style, faces: &str) -> String {
     out.push_str("</style>\n");
     out
 }
+
+/// The font of the texts. A font the viewer substitutes for the embedded one,
+/// when it ignores it, is kept from kerning and ligatures: the embedded
+/// subset has no table for either.
+const FAMILY: &str =
+    "font-family:\"Lato\",sans-serif;font-kerning:none;font-variant-ligatures:none";
 
 /// Bytes in base 64, standard alphabet, padded.
 fn base64(bytes: &[u8]) -> String {
@@ -262,6 +338,11 @@ fn list(points: &[Point]) -> String {
 /// A gray as `#rrggbb`.
 fn gray(level: u8) -> String {
     format!("#{level:02x}{level:02x}{level:02x}")
+}
+
+/// A colour as `#rrggbb`.
+fn color(color: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue)
 }
 
 /// Hundredths of a pixel written as pixels: `4950` gives `49.5`, `100`

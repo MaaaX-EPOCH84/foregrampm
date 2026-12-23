@@ -1036,6 +1036,29 @@ give.
   The last glyph's ink therefore ends within the measured width, and a
   text cut in two at the width of its first part draws the same pixels.
 
+### Pictures, in colour
+
+The neutral look is grey, and its PNG has one grey channel. A notation has
+a look of its own: it builds a **picture** (`Picture` of
+`foregram-render`), a title, a view, the colour of the sheet, and layers
+from the bottom to the top. A layer is a class, a paint and shapes; the
+paint is a fill, a stroke, both or none. The shapes are those of a scene —
+rectangle, route, polygon, text. A route is an open line in a layer
+without a fill, and the outline of a closed shape in a layer with one; a
+text takes the fill and never the stroke. The joints of a stroke are
+round.
+
+- In the SVG (`Picture::svg`), a layer is a `<g>` which carries its class
+  and its paint as attributes, inherited by its shapes: a rule of the page
+  on the class wins over them. The only rule written is that of the class
+  `text`, with the embedded fonts, and only when there is a text. A layer
+  without a shape is not written.
+- In the PNG (`Picture::png`), the same rasteriser fills three channels,
+  RGB on 8 bits, opaque. The scale and the size have the same bounds.
+
+The first such look is that of the Merise notation, in
+[merise.md](merise.md#drawing).
+
 ### Codes
 
 | Code | Refusal |

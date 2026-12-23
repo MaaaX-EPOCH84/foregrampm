@@ -7,7 +7,7 @@
 
 use foregram_graph::{Anchor, Catalog, Diagnostic, Direction, Graph, Point, Pos};
 use foregram_merise::{Cdm, Drawing, Line, Look, TextBox};
-use foregram_render::{Font, Weight};
+use foregram_render::{Color, Font, Weight};
 use foregram_source::Document;
 
 const DIR: &str = env!("CARGO_MANIFEST_DIR");
@@ -131,10 +131,17 @@ fn a_box_is_sized_from_its_text_measured() {
 
     let drawing = corpus("gestpret");
     let TextBox {
+        entity,
         title,
         header,
         properties,
     } = &drawing.boxes[0];
+    assert!(*entity && !drawing.boxes[2].entity);
+    // The identifier alone is underlined, never a name nor a cardinality.
+    let underlined: Vec<bool> = properties.iter().map(|p| p.underlined).collect();
+    assert_eq!(underlined, [true, false, false, false, false, false]);
+    assert!(!title.underlined && drawing.cardinalities.iter().all(|c| !c.underlined));
+    assert_eq!(drawing.look, Look::default());
     // The name, bold at 12 px, in a band of 6 + 14.40 + 6 px.
     assert_eq!(*header, 600 + 1440 + 600);
     assert_eq!(title.text, "MEMBRE");
@@ -506,6 +513,22 @@ fn the_default_look_is_that_of_the_genesis() {
             cardinality_size: 1000,
             padding: 600,
             cardinality_margin: 200,
+            margin: 1000,
+            sheet: Color::hex(0xffffff),
+            border: 100,
+            entity_radius: 500,
+            entity_color: Color::hex(0x3b6ea5),
+            entity_fill: Color::hex(0xffffff),
+            entity_name_color: Color::hex(0xffffff),
+            association_radius: 1200,
+            association_color: Color::hex(0xc2410c),
+            association_fill: Color::hex(0xfff7ed),
+            property_color: Color::hex(0x1f2933),
+            underline_offset: 200,
+            underline_width: 60,
+            link_color: Color::hex(0x9aa5b1),
+            link_width: 140,
+            cardinality_color: Color::hex(0x3e4c59),
         }
     );
 }
@@ -519,6 +542,7 @@ fn another_look_gives_other_sizes() {
         cardinality_size: 2000,
         padding: 100,
         cardinality_margin: 0,
+        ..Look::default()
     };
     let drawing = lower_with(text.as_bytes(), "g", &look).unwrap();
     let regular = Font::embedded(Weight::Regular).unwrap();
@@ -625,6 +649,7 @@ fn sizes_past_every_bound_saturate_without_a_fault() {
             cardinality_size: extreme,
             padding: extreme,
             cardinality_margin: extreme,
+            ..Look::default()
         };
         let diags = lower_with(text.as_bytes(), "g", &look).unwrap_err();
         assert!(diags.iter().all(|d| d.code == "SCH008"), "{diags:?}");

@@ -1,4 +1,4 @@
-// ForegramPM — rasterisation of a scene to greyscale, then PNG.
+// ForegramPM — rasterisation of a scene to greyscale and of a picture to colour, then PNG.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use foregram_graph::{CURVE_STEPS, Diagnostic, Message, Point, Pos, Rect, polyline};
 
 use crate::font::{Contour, Font, Weight};
+use crate::picture::{Color, Paint, Picture};
 use crate::scene::{Class, Scene, Shape, Style, Text, div_round, isqrt};
 use crate::{PIXELS_MAX, SCALE_MAX};
 
@@ -23,49 +24,51 @@ const SUB: i64 = 16;
 /// Units per pixel in image coordinates.
 const UNIT: i64 = 256;
 
-/// Rasterises the scene and encodes it as PNG, at `scale` image pixels per
-/// drawing pixel. The texts' fonts, `fonts`, are read and their characters
-/// checked by the caller.
+/// Rasterises the scene and encodes it as PNG, in greyscale, at `scale`
+/// image pixels per drawing pixel. The texts' fonts, `fonts`, are read and
+/// their characters checked by the caller.
 pub(crate) fn render(
     scene: &Scene,
     style: &Style,
     scale: i64,
     fonts: &BTreeMap<Weight, Font>,
 ) -> Result<Vec<u8>, Diagnostic> {
-    if !(1..=SCALE_MAX).contains(&scale) {
-        return Err(Diagnostic::new(
-            Pos::NONE,
-            Message::new("DRW001")
-                .text("scale", scale)
-                .text("max", SCALE_MAX),
-        ));
-    }
-    let width = pixels(scene.view.width, scale).max(1);
-    let height = pixels(scene.view.height, scale).max(1);
-    if i128::from(width) * i128::from(height) > i128::from(PIXELS_MAX) {
-        return Err(Diagnostic::new(
-            Pos::NONE,
-            Message::new("DRW002")
-                .text("width", width)
-                .text("height", height)
-                .text("max", PIXELS_MAX),
-        ));
-    }
-    let mut canvas = Canvas {
-        width,
-        height,
-        scale,
-        origin: Point {
-            x: scene.view.x,
-            y: scene.view.y,
-        },
-        // fallback: the size is bounded by DRW002 above
-        pixels: vec![style.sheet; usize::try_from(width * height).unwrap_or(0)],
-    };
+    let mut canvas = Canvas::new(scene.view, scale, [style.sheet])?;
     for item in &scene.items {
         canvas.paint(item.class, &item.shape, style, fonts);
     }
-    encode(width, height, &canvas.pixels)
+    encode(
+        canvas.width,
+        canvas.height,
+        png::ColorType::Grayscale,
+        &canvas.pixels,
+    )
+}
+
+/// Rasterises the picture and encodes it as PNG, in colour, like
+/// [`render`].
+pub(crate) fn render_picture(
+    picture: &Picture,
+    scale: i64,
+    fonts: &BTreeMap<Weight, Font>,
+) -> Result<Vec<u8>, Diagnostic> {
+    let mut canvas = Canvas::new(picture.view, scale, channels(picture.sheet))?;
+    for layer in &picture.layers {
+        for mark in &layer.marks {
+            canvas.mark(&mark.shape, &layer.paint, fonts);
+        }
+    }
+    encode(
+        canvas.width,
+        canvas.height,
+        png::ColorType::Rgb,
+        &canvas.pixels,
+    )
+}
+
+/// The channels of a colour, in the order of the image.
+fn channels(color: Color) -> [u8; 3] {
+    [color.red, color.green, color.blue]
 }
 
 /// Hundredths of a pixel to image pixels, rounded to the nearest.
@@ -73,8 +76,9 @@ fn pixels(hundredths: i64, scale: i64) -> i64 {
     div_round(i128::from(hundredths) * i128::from(scale), 100)
 }
 
-/// The image under construction: greys, one row after another.
-struct Canvas {
+/// The image under construction: `N` channels a pixel — one for the greys,
+/// three for the colours —, one row after another.
+struct Canvas<const N: usize> {
     width: i64,
     height: i64,
     scale: i64,
@@ -92,7 +96,43 @@ struct Side {
     winding: i64,
 }
 
-impl Canvas {
+impl<const N: usize> Canvas<N> {
+    /// A canvas the size of a view at `scale` image pixels per drawing
+    /// pixel, all of it the sheet; refuses a scale or a size out of bounds.
+    fn new(view: Rect, scale: i64, sheet: [u8; N]) -> Result<Canvas<N>, Diagnostic> {
+        if !(1..=SCALE_MAX).contains(&scale) {
+            return Err(Diagnostic::new(
+                Pos::NONE,
+                Message::new("DRW001")
+                    .text("scale", scale)
+                    .text("max", SCALE_MAX),
+            ));
+        }
+        let width = pixels(view.width, scale).max(1);
+        let height = pixels(view.height, scale).max(1);
+        if i128::from(width) * i128::from(height) > i128::from(PIXELS_MAX) {
+            return Err(Diagnostic::new(
+                Pos::NONE,
+                Message::new("DRW002")
+                    .text("width", width)
+                    .text("height", height)
+                    .text("max", PIXELS_MAX),
+            ));
+        }
+        // fallback: the size is bounded by DRW002 above
+        let count = usize::try_from(width * height).unwrap_or(0);
+        Ok(Canvas {
+            width,
+            height,
+            scale,
+            origin: Point {
+                x: view.x,
+                y: view.y,
+            },
+            pixels: sheet.repeat(count),
+        })
+    }
+
     /// A drawing point in image coordinates, to the [`UNIT`]th of a pixel.
     fn device(&self, p: Point) -> (i64, i64) {
         let to = |v: i64, o: i64| {
@@ -103,7 +143,10 @@ impl Canvas {
         };
         (to(p.x, self.origin.x), to(p.y, self.origin.y))
     }
+}
 
+impl Canvas<1> {
+    /// Draws an item of a scene in the look of its class.
     fn paint(
         &mut self,
         class: Class,
@@ -115,42 +158,77 @@ impl Canvas {
             // The sheet is already the image background.
             (Class::Sheet, _) => {}
             (Class::Leaf, Shape::Rect(rect)) => {
-                self.fill(&[corners(*rect)], style.leaf_fill);
-                self.fill(&ring(*rect, style.thick), style.ink);
+                self.fill(&[corners(*rect)], [style.leaf_fill]);
+                self.fill(&ring(*rect, style.thick), [style.ink]);
             }
             (Class::Container, Shape::Rect(rect)) => {
-                self.fill(&ring(*rect, style.thin), style.container_ink);
+                self.fill(&ring(*rect, style.thin), [style.container_ink]);
             }
             (Class::Label, Shape::Rect(rect)) => {
-                self.fill(&dashes(*rect, style), style.ink);
+                self.fill(&dashes(*rect, style), [style.ink]);
             }
             // A hollow square: the sheet background, then a thin border, so
             // that the port stands out from the node border and the link end.
             (Class::Port, Shape::Rect(rect)) => {
-                self.fill(&[corners(*rect)], style.sheet);
-                self.fill(&ring(*rect, style.thin), style.ink);
+                self.fill(&[corners(*rect)], [style.sheet]);
+                self.fill(&ring(*rect, style.thin), [style.ink]);
             }
             (Class::Edge, Shape::Route(route)) => {
-                self.fill(&stroke(&polyline(route), style.thick), style.ink);
+                self.fill(&stroke(&polyline(route), style.thick), [style.ink]);
             }
             (Class::Arrow, Shape::Polygon(points)) => {
-                self.fill(std::slice::from_ref(points), style.ink)
+                self.fill(std::slice::from_ref(points), [style.ink])
             }
             (Class::Text, Shape::Text(text)) if text.drawn() => {
                 // fallback: the fonts were read for the weights of the drawn texts
                 if let Some(font) = fonts.get(&text.weight) {
-                    self.fill(&glyphs(font, text), style.ink);
+                    self.fill(&glyphs(font, text), [style.ink]);
                 }
             }
             // A class on a shape it does not take: nothing to draw.
             _ => {}
         }
     }
+}
 
+impl Canvas<3> {
+    /// Draws a shape of a picture: the inside, then the line along the
+    /// outline.
+    fn mark(&mut self, shape: &Shape, paint: &Paint, fonts: &BTreeMap<Weight, Font>) {
+        // The outline as a polyline, closed or not.
+        let (outline, closed) = match shape {
+            Shape::Rect(rect) => (corners(*rect), true),
+            Shape::Polygon(points) => (points.clone(), true),
+            Shape::Route(route) => (polyline(route), false),
+            Shape::Text(text) => {
+                // fallback: the fonts were read for the weights of the drawn texts
+                if let (true, Some(font), Some(fill)) =
+                    (text.drawn(), fonts.get(&text.weight), paint.fill)
+                {
+                    self.fill(&glyphs(font, text), channels(fill));
+                }
+                return;
+            }
+        };
+        if let Some(fill) = paint.fill {
+            self.fill(std::slice::from_ref(&outline), channels(fill));
+        }
+        if let Some(line) = paint.line() {
+            let contours = if closed {
+                closed_stroke(&outline, line.width)
+            } else {
+                stroke(&outline, line.width)
+            };
+            self.fill(&contours, channels(line.color));
+        }
+    }
+}
+
+impl<const N: usize> Canvas<N> {
     /// Fills the union of the contours, by the non-zero winding number. Each
     /// contour is first oriented the same way, except a hole, already
     /// oriented the opposite way by whoever built it.
-    fn fill(&mut self, contours: &[Vec<Point>], gray: u8) {
+    fn fill(&mut self, contours: &[Vec<Point>], ink: [u8; N]) {
         let mut sides: Vec<Side> = Vec::new();
         for contour in contours {
             let device: Vec<(i64, i64)> = contour.iter().map(|p| self.device(*p)).collect();
@@ -244,11 +322,13 @@ impl Canvas {
                     continue;
                 }
                 let alpha = div_round(i128::from(c) * 255, i128::from(UNIT * SUB)).min(255);
-                let dst = &mut self.pixels[row_start + px];
-                let d = i64::from(*dst);
-                let v = d + div_round(i128::from(i64::from(gray) - d) * i128::from(alpha), 255);
-                // fallback: clamped to a byte just before
-                *dst = u8::try_from(v.clamp(0, 255)).unwrap_or(0);
+                let at = (row_start + px) * N;
+                for (dst, ink) in self.pixels[at..at + N].iter_mut().zip(ink) {
+                    let d = i64::from(*dst);
+                    let v = d + div_round(i128::from(i64::from(ink) - d) * i128::from(alpha), 255);
+                    // fallback: clamped to a byte just before
+                    *dst = u8::try_from(v.clamp(0, 255)).unwrap_or(0);
+                }
             }
         }
     }
@@ -410,10 +490,24 @@ fn stroke(points: &[Point], width: i64) -> Vec<Vec<Point>> {
             out.push(quad);
         }
     }
-    // fallback: a polyline of one point has no inner vertex
-    for p in &points[1..points.len().saturating_sub(1)] {
+    // fallback: a polyline of two points or fewer has no inner vertex
+    for p in points.iter().skip(1).take(points.len().saturating_sub(2)) {
         out.push(octagon(*p, width / 2));
     }
+    out
+}
+
+/// A stroke along the outline of a polygon: that of the polyline which comes
+/// back to its start, with the joint of the start.
+fn closed_stroke(points: &[Point], width: i64) -> Vec<Vec<Point>> {
+    // fallback: a polygon without a point has no outline
+    let Some(&first) = points.first() else {
+        return Vec::new();
+    };
+    let mut round = points.to_vec();
+    round.push(first);
+    let mut out = stroke(&round, width);
+    out.push(octagon(first, width / 2));
     out
 }
 
@@ -522,8 +616,13 @@ fn oriented(mut points: Vec<Point>) -> Vec<Point> {
     points
 }
 
-/// Encodes the image as PNG, 8-bit grey.
-fn encode(width: i64, height: i64, pixels: &[u8]) -> Result<Vec<u8>, Diagnostic> {
+/// Encodes the image as PNG, 8 bits a channel.
+fn encode(
+    width: i64,
+    height: i64,
+    color: png::ColorType,
+    pixels: &[u8],
+) -> Result<Vec<u8>, Diagnostic> {
     let fail = |error: png::EncodingError| {
         Diagnostic::new(Pos::NONE, Message::new("DRW003").text("error", error))
     };
@@ -534,7 +633,7 @@ fn encode(width: i64, height: i64, pixels: &[u8]) -> Result<Vec<u8>, Diagnostic>
     );
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, w, h);
-    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(fail)?;
     writer.write_image_data(pixels).map_err(fail)?;
@@ -546,7 +645,7 @@ fn encode(width: i64, height: i64, pixels: &[u8]) -> Result<Vec<u8>, Diagnostic>
 mod tests {
     use super::*;
 
-    fn canvas(width: i64, height: i64) -> Canvas {
+    fn canvas(width: i64, height: i64) -> Canvas<1> {
         Canvas {
             width,
             height,
@@ -568,7 +667,7 @@ mod tests {
     #[test]
     fn a_pixel_aligned_rectangle_is_full_inside_and_empty_outside() {
         let mut c = canvas(4, 4);
-        c.fill(&[corners(rect(100, 100, 200, 200))], 0);
+        c.fill(&[corners(rect(100, 100, 200, 200))], [0]);
         let expected = [
             255, 255, 255, 255, //
             255, 0, 0, 255, //
@@ -582,12 +681,12 @@ mod tests {
     fn a_half_pixel_edge_is_half_covered() {
         let mut c = canvas(3, 1);
         // From 0.5 to 2.5: the middle pixel full, the other two half covered.
-        c.fill(&[corners(rect(50, 0, 200, 100))], 0);
+        c.fill(&[corners(rect(50, 0, 200, 100))], [0]);
         assert_eq!(c.pixels, [127, 0, 127]);
         // A quarter of the height: quarter coverage, over the sixteen
         // sub-scanlines.
         let mut c = canvas(1, 1);
-        c.fill(&[corners(rect(0, 0, 100, 25))], 0);
+        c.fill(&[corners(rect(0, 0, 100, 25))], [0]);
         assert_eq!(c.pixels, [191]);
     }
 
@@ -600,7 +699,7 @@ mod tests {
                 Point { x: 400, y: 0 },
                 Point { x: 0, y: 400 },
             ]],
-            0,
+            [0],
         );
         for i in 0..4 {
             for j in 0..4 {
@@ -615,7 +714,7 @@ mod tests {
         // A 2 px border centred on the contour: it covers pixels 1 to 5, the
         // hole is pixel 3.
         let mut c = canvas(7, 7);
-        c.fill(&ring(rect(200, 200, 300, 300), 200), 0);
+        c.fill(&ring(rect(200, 200, 300, 300), 200), [0]);
         assert_eq!(c.pixels[3 * 7 + 3], 255, "le centre est un trou");
         assert_eq!(c.pixels[7 + 1], 0, "le bord est plein");
         assert_eq!(c.pixels[2 * 7 + 5], 0, "le bord est plein");
@@ -635,7 +734,7 @@ mod tests {
         let mut c = canvas(4, 1);
         let a = Point { x: 0, y: 50 };
         let b = Point { x: 400, y: 50 };
-        c.fill(&stroke(&[a, b, a], 100), 0);
+        c.fill(&stroke(&[a, b, a], 100), [0]);
         assert_eq!(c.pixels, [0, 0, 0, 0]);
     }
 
@@ -690,8 +789,8 @@ mod tests {
 
     #[test]
     fn the_encoder_refuses_a_short_buffer() {
-        let diag = encode(2, 2, &[0; 3]).unwrap_err();
+        let diag = encode(2, 2, png::ColorType::Grayscale, &[0; 3]).unwrap_err();
         assert_eq!(diag.code, "DRW003");
-        assert!(encode(2, 2, &[0; 4]).is_ok());
+        assert!(encode(2, 2, png::ColorType::Grayscale, &[0; 4]).is_ok());
     }
 }

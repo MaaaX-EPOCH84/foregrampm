@@ -4,7 +4,7 @@
 
 [package]
 name = "foregram-merise"
-description = "Merise notation of ForegramPM: reads a source document into a conceptual data model, every refusal collected and positioned, and lowers the model to a graph sized from its text."
+description = "Merise notation of ForegramPM: reads a source document into a conceptual data model, every refusal collected and positioned, lowers the model to a graph sized from its text, and draws it once laid out."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -13,12 +13,18 @@ repository.workspace = true
 publish.workspace = true
 
 # No dependency but the product's own crates: the source document it reads,
-# the diagnostics and catalogues it refuses with, the graph it lowers to and
-# the embedded font that measures its text. No input or output.
+# the diagnostics and catalogues it refuses with, the graph it lowers to, the
+# embedded font that measures its text and the picture it draws. No input or
+# output.
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }
 foregram-render = { path = "../foregram-render" }
 foregram-source = { path = "../foregram-source" }
+
+[dev-dependencies]
+# The tests draw the PNG and read it back.
+foregram-render = { path = "../foregram-render", features = ["png"] }
+png = "0.18.1"
 
 [lints]
 workspace = true

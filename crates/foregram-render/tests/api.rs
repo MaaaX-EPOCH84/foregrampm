@@ -14,12 +14,18 @@
 /// The frozen surface, sorted.
 const SURFACE: &[&str] = &[
     "Class",
+    "Color",
     "Font",
     "Item",
+    "Layer",
+    "Mark",
     "PIXELS_MAX",
+    "Paint",
+    "Picture",
     "SCALE_MAX",
     "Scene",
     "Shape",
+    "Stroke",
     "Style",
     "Text",
     "Uncovered",

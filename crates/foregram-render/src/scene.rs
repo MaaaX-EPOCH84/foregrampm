@@ -273,7 +273,7 @@ impl Scene {
     /// each weight they use embedded. A character the font does not draw is
     /// refused, `FNT001`, without a position: the scene has none to give.
     pub fn svg(&self, style: &Style) -> Result<String, Diagnostic> {
-        crate::svg::write(self, style, &fonts(self)?)
+        crate::svg::write(self, style, &read_fonts(self.texts())?)
     }
 
     /// The PNG of the scene, in greyscale, at `scale` pixels per pixel of
@@ -283,7 +283,7 @@ impl Scene {
     /// (FNT001, without a position).
     #[cfg(feature = "png")]
     pub fn png(&self, style: &Style, scale: i64) -> Result<Vec<u8>, Diagnostic> {
-        crate::raster::render(self, style, scale, &fonts(self)?)
+        crate::raster::render(self, style, scale, &read_fonts(self.texts())?)
     }
 
     /// The texts the scene draws, in drawing order.
@@ -295,12 +295,14 @@ impl Scene {
     }
 }
 
-/// The weights of the font the scene's texts use, read, every character
+/// The weights of the font the drawn texts use, read, every character
 /// checked: the first one the font does not draw, in drawing order, is
 /// refused.
-pub(crate) fn fonts(scene: &Scene) -> Result<BTreeMap<Weight, Font>, Diagnostic> {
+pub(crate) fn read_fonts<'a>(
+    texts: impl Iterator<Item = &'a Text>,
+) -> Result<BTreeMap<Weight, Font>, Diagnostic> {
     let mut fonts: BTreeMap<Weight, Font> = BTreeMap::new();
-    for text in scene.texts() {
+    for text in texts {
         if let Entry::Vacant(entry) = fonts.entry(text.weight) {
             entry.insert(Font::embedded(text.weight)?);
         }

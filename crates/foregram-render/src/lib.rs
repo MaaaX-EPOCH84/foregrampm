@@ -23,6 +23,10 @@
 //! is kept as `<text>` in the SVG, its font embedded, and drawn from the
 //! glyph outlines in the PNG, at the same place.
 //!
+//! A notation has a look of its own, in colour: it builds a [`Picture`],
+//! layers of shapes each with its paint, drawn by the same two outputs. The
+//! neutral look stays grey, and its PNG greyscale.
+//!
 //! Like the graph library, this code touches no file, clock or environment,
 //! and uses integers only: the same input gives the same bytes on every
 //! machine.
@@ -44,6 +48,10 @@
 //!   the two outputs draw, exposed so that a caller can render it another
 //!   way (a canvas, for instance) and still show the same thing, or build
 //!   one with texts and draw it by `Scene::svg` and `Scene::png`.
+//! - **Picture**: [`Picture`], a drawing in colour that a notation builds
+//!   and draws by `Picture::svg` and `Picture::png`: [`Layer`]s of
+//!   [`Mark`]s, each layer with its [`Paint`] — a [`Color`] inside, a
+//!   [`Stroke`] along the outline.
 //!
 //! The layout given to [`svg`], `png` and [`Scene::build`] is taken as
 //! checked by `Layout::check`. One that is not may come back as an internal
@@ -53,6 +61,7 @@
 #![deny(missing_docs)]
 
 mod font;
+mod picture;
 mod scene;
 mod svg;
 
@@ -60,6 +69,7 @@ mod svg;
 mod raster;
 
 pub use font::{Font, Uncovered, Weight};
+pub use picture::{Color, Layer, Mark, Paint, Picture, Stroke};
 pub use scene::{Class, Item, Scene, Shape, Style, Text};
 
 use foregram_graph::{Diagnostic, Graph, Layout};

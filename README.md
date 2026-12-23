@@ -33,9 +33,10 @@ what is refused, are described in [`docs/merise.md`](docs/merise.md).
 rules, and says of a valid one how many entities and associations it
 has; a file with no `@notation` is only said to be well-formed. The
 library lowers a valid model to a graph of the exchange format, each
-box sized from its text measured with the embedded font, and lays a
-flat graph out with its own engine, a first simple one; the drawing
-command comes next.
+box sized from its text measured with the embedded font, lays a
+flat graph out with its own engine, a first simple one, and draws the
+model in colour in the look of the notation; the drawing command comes
+next.
 
 ```
 cargo test
@@ -89,14 +90,15 @@ a first simple one, are beside them under
 Five product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
-feature; the embedded font, Lato 2.015, for the width of a text, the
-characters it draws, the subset an SVG embeds and the outlines a PNG
-fills), `foregram-source` (reader of the source format, lookup by
-identifier, canonical form), `foregram-merise` (the Merise notation,
-from a source document to a conceptual data model, and from the model to
-a graph sized from its text) and `foregram-layout` (the layout engine: a
-flat graph in, its layout out, in integers). The public surface of
-the first three is frozen from **version 0.1.0** on, those of
+feature, in the neutral grey look or in the colours of a notation; the
+embedded font, Lato 2.015, for the width of a text, the characters it
+draws, the subset an SVG embeds and the outlines a PNG fills),
+`foregram-source` (reader of the source format, lookup by identifier,
+canonical form), `foregram-merise` (the Merise notation, from a source
+document to a conceptual data model, from the model to a graph sized from
+its text, and from its layout to a picture) and `foregram-layout` (the
+layout engine: a flat graph in, its layout out, in integers). The public
+surface of the first three is frozen from **version 0.1.0** on, those of
 `foregram-merise` and `foregram-layout` are listed and will be frozen with
 the conceptual data model: each crate documents it at the top of its
 `src/lib.rs`, `cargo doc` renders it, and a test (`tests/api.rs`) lists

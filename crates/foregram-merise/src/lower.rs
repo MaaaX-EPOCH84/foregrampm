@@ -9,12 +9,13 @@
 //! each where the drawing will write it, so that nothing is measured twice.
 
 use foregram_graph::{Anchor, Diagnostic, Direction, Edge, Graph, Label, Node, Point, Pos, Size};
-use foregram_render::{Font, Weight};
+use foregram_render::{Color, Font, Weight};
 
 use crate::model::{Cdm, Property};
 
-/// The sizes the text of a CDM is measured and drawn with, in hundredths
-/// of a pixel.
+/// The look of a CDM: the sizes its text is measured and drawn with, then
+/// what only the drawing takes, colours and lines. Lengths are in
+/// hundredths of a pixel. Every value of the drawing is here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
     /// Size of the name of an entity or an association, written in bold.
@@ -28,6 +29,40 @@ pub struct Look {
     pub padding: i64,
     /// Margin around a cardinality, on each side.
     pub cardinality_margin: i64,
+    /// Margin between the drawing and the edge of the sheet.
+    pub margin: i64,
+    /// The background of the sheet, and of a cardinality over its link.
+    pub sheet: Color,
+    /// Width of the border of the boxes.
+    pub border: i64,
+    /// Radius of the corners of an entity; at most half its smaller side.
+    pub entity_radius: i64,
+    /// The border of an entity and the band of its name.
+    pub entity_color: Color,
+    /// The inside of an entity, under its name.
+    pub entity_fill: Color,
+    /// The name of an entity, on its band.
+    pub entity_name_color: Color,
+    /// Radius of the corners of an association; at most half its smaller
+    /// side.
+    pub association_radius: i64,
+    /// The border of an association and its name.
+    pub association_color: Color,
+    /// The inside of an association.
+    pub association_fill: Color,
+    /// The properties, and the line under those of the identifier.
+    pub property_color: Color,
+    /// Distance from the baseline of a property of the identifier down to
+    /// the top of the line under it.
+    pub underline_offset: i64,
+    /// Thickness of the line under a property of the identifier.
+    pub underline_width: i64,
+    /// The links.
+    pub link_color: Color,
+    /// Width of a link.
+    pub link_width: i64,
+    /// The cardinalities.
+    pub cardinality_color: Color,
 }
 
 impl Default for Look {
@@ -38,6 +73,22 @@ impl Default for Look {
             cardinality_size: 1000,
             padding: 600,
             cardinality_margin: 200,
+            margin: 1000,
+            sheet: Color::hex(0xffffff),
+            border: 100,
+            entity_radius: 500,
+            entity_color: Color::hex(0x3b6ea5),
+            entity_fill: Color::hex(0xffffff),
+            entity_name_color: Color::hex(0xffffff),
+            association_radius: 1200,
+            association_color: Color::hex(0xc2410c),
+            association_fill: Color::hex(0xfff7ed),
+            property_color: Color::hex(0x1f2933),
+            underline_offset: 200,
+            underline_width: 60,
+            link_color: Color::hex(0x9aa5b1),
+            link_width: 140,
+            cardinality_color: Color::hex(0x3e4c59),
         }
     }
 }
@@ -56,11 +107,15 @@ pub struct Line {
     pub origin: Point,
     /// The width of the text, as the font measures it.
     pub width: i64,
+    /// Whether the drawing underlines it: a property of the identifier.
+    pub underlined: bool,
 }
 
 /// The text of a node: the name, then the properties under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextBox {
+    /// Whether the node is an entity; an association otherwise.
+    pub entity: bool,
     /// The name: the label of the element, its identifier without one;
     /// centred.
     pub title: Line,
@@ -82,10 +137,13 @@ pub struct Drawing {
     /// The cardinality of each edge, in the order of `graph.edges`, placed
     /// in the one label of its edge.
     pub cardinalities: Vec<Line>,
+    /// The look the text was measured with, which the drawing goes on with.
+    pub look: Look,
 }
 
 /// An element of the model, whichever its kind.
 struct Element<'a> {
+    entity: bool,
     id: &'a str,
     label: Option<&'a str>,
     properties: &'a [Property],
@@ -137,6 +195,7 @@ impl Measure {
                 y: add(at.y, ascent),
             },
             width,
+            underlined: false,
         }
     }
 }
@@ -144,13 +203,13 @@ impl Measure {
 /// A sum of lengths. No text of a real file comes near the end of `i64`;
 /// a length that did would be refused by the exchange format, whose
 /// coordinates stop far below.
-fn add(a: i64, b: i64) -> i64 {
+pub(crate) fn add(a: i64, b: i64) -> i64 {
     // fallback: a length past i64 saturates, and the graph is then refused for its size
     a.saturating_add(b)
 }
 
 /// Twice a length, a margin on both sides.
-fn twice(a: i64) -> i64 {
+pub(crate) fn twice(a: i64) -> i64 {
     add(a, a)
 }
 
@@ -188,12 +247,14 @@ impl Cdm {
         // The model keeps entities and associations apart: the file order
         // is found again by position, entities first where positions tie.
         let entities = self.entities.iter().map(|e| Element {
+            entity: true,
             id: &e.id,
             label: e.label.as_deref(),
             properties: &e.properties,
             pos: e.pos,
         });
         let associations = self.associations.iter().map(|a| Element {
+            entity: false,
             id: &a.id,
             label: a.label.as_deref(),
             properties: &a.properties,
@@ -284,6 +345,7 @@ impl Cdm {
                 graph,
                 boxes,
                 cardinalities,
+                look: *look,
             })
         } else {
             diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
@@ -318,7 +380,8 @@ fn text_box(element: &Element, look: &Look, measure: &mut Measure) -> (Size, Tex
         };
         let at = Point { x: padding, y };
         let size = look.property_size;
-        let line = measure.line(&property.name, weight, size, at, property.pos);
+        let mut line = measure.line(&property.name, weight, size, at, property.pos);
+        line.underlined = property.identifier;
         widest = widest.max(line.width);
         y = add(y, measure.height(weight, size));
         properties.push(line);
@@ -336,6 +399,7 @@ fn text_box(element: &Element, look: &Look, measure: &mut Measure) -> (Size, Tex
     (
         Size { width, height },
         TextBox {
+            entity: element.entity,
             title,
             header,
             properties,
