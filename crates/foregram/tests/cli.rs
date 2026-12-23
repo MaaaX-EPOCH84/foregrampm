@@ -763,6 +763,215 @@ fn a_refused_layout_is_not_drawn() {
     assert!(!out_path.exists());
 }
 
+// -------------------------------------------------------------------- draw
+
+/// The models of the corpus, with what `draw` counts in them.
+const DRAWN: [(&str, &str); 4] = [
+    ("commande", "10 entities, 9 associations"),
+    ("employe", "2 entities, 4 associations"),
+    ("gestpret", "2 entities, 1 association"),
+    ("interpreteur_wl", "11 entities, 4 associations"),
+];
+
+/// The golden image of a model: it changes with the look and with the
+/// engine, and is then read back at the image before it is recorded again.
+fn drawn(name: &str) -> Vec<u8> {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    std::fs::read(format!("{dir}/tests/drawn/{name}.svg")).unwrap()
+}
+
+/// The width and the height a PNG declares, big-endian in its IHDR.
+fn png_size(png: &[u8]) -> (u32, u32) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let at = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().unwrap());
+    (at(16), at(20))
+}
+
+#[test]
+fn the_models_of_the_corpus_are_drawn_as_recorded() {
+    let dir = scratch("draw-svg");
+    for (name, counts) in DRAWN {
+        let file = corpus(&format!("{name}.fg"));
+        let image = dir.join(format!("{name}.svg"));
+        let path = image.display().to_string();
+        let (code, out, err) = run(&["draw", &file, &path]);
+        assert_eq!((code, err.as_str()), (0, ""), "{name}");
+        assert_eq!(out, format!("{file}: drawn into {path} ({counts})\n"));
+        // Compared without the texts, which an `assert_eq!` would pour out.
+        assert!(std::fs::read(&image).unwrap() == drawn(name), "{name}");
+    }
+    let golden = format!("{}/tests/drawn", env!("CARGO_MANIFEST_DIR"));
+    assert_eq!(std::fs::read_dir(golden).unwrap().count(), DRAWN.len());
+}
+
+#[test]
+fn a_png_is_drawn_at_the_scale_asked() {
+    let dir = scratch("draw-png");
+    let file = corpus("gestpret.fg");
+    let draw = |name: &str, scale: &[&str]| {
+        let image = dir.join(name);
+        let path = image.display().to_string();
+        let (code, _, err) = run(&[&["draw", &file, &path], scale].concat());
+        (code, err, std::fs::read(&image).ok())
+    };
+    // The view of the SVG, 288.98 × 295.20 px, to the nearest pixel; 1 by default.
+    let (code, _, one) = draw("one.png", &[]);
+    assert_eq!((code, png_size(&one.unwrap())), (0, (289, 295)));
+    let (code, _, three) = draw("three.png", &["--scale", "3"]);
+    assert_eq!((code, png_size(&three.unwrap())), (0, (867, 886)));
+
+    // Out of range, it is a refusal of the rendering, under the name of the
+    // image: nothing is written, and an image already there is left.
+    std::fs::write(dir.join("kept.png"), "before").unwrap();
+    for (name, left) in [("none.png", None), ("kept.png", Some(b"before".to_vec()))] {
+        let (code, err, image) = draw(name, &["--scale", "9"]);
+        assert_eq!((code, image), (1, left), "{name}");
+        assert!(err.contains(&format!("{name}: error[DRW001]: ")), "{err}");
+    }
+    // An SVG has no pixels of its own: the scale changes nothing to it.
+    let (code, _, svg) = draw("g.svg", &["--scale", "3"]);
+    assert_eq!(code, 0);
+    assert!(svg.unwrap() == drawn("gestpret"));
+}
+
+#[test]
+fn a_refused_file_is_not_drawn_and_says_what_check_says() {
+    let dir = scratch("draw-refused");
+    let image = dir.join("x.svg");
+    let path = image.display().to_string();
+    let unknown = b"@notation merisse\n";
+    let sources = [REFUSED_SOURCE, REFUSED_CDM, FONT_CDM.as_bytes(), unknown];
+    for source in sources {
+        for mode in [&[][..], &["--json"]] {
+            let checked = run_with(&[mode, &["check", "-"]].concat(), source);
+            let refused = run_with(&[mode, &["draw", "-", &path]].concat(), source);
+            assert_eq!(refused, checked);
+            assert_eq!(refused.0, 1);
+        }
+        assert!(!image.exists());
+    }
+
+    // What only the lowering sees, past a file `check` accepts: refused at
+    // the element.
+    let long = "A".repeat(256);
+    let source = format!("@notation merise\n\nentity {long} {{ #id }}\n");
+    assert_eq!(run_with(&["check", "-"], source.as_bytes()).0, 0);
+    let (code, _, err) = run_with(&["draw", "-", &path], source.as_bytes());
+    assert_eq!(code, 1);
+    assert!(err.starts_with("<stdin>:3:1: error[SCH007]: "), "{err}");
+    assert!(!image.exists());
+}
+
+#[test]
+fn a_file_without_a_notation_is_checked_but_not_drawn() {
+    let dir = scratch("draw-plain");
+    let file = dir.join("plain.fg").display().to_string();
+    let path = dir.join("plain.svg").display().to_string();
+    std::fs::write(&file, "entity MEMBRE { #id }\n").unwrap();
+    assert_eq!(run(&["check", &file]).0, 0);
+    let (code, out, err) = run(&["draw", &file, &path]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert!(!std::path::Path::new(&path).exists());
+    let doc = merise_doc();
+    let err = err.replace(&file, "plain.fg");
+    assert!(doc.contains(&format!("```\n{err}```")), "{err}");
+    let (_, _, fr) = run(&["--lang", "fr", "draw", &file, &path]);
+    assert!(
+        fr.contains(":1:1: erreur[SRC018]\u{a0}: pas de `@notation`"),
+        "{fr}"
+    );
+}
+
+fn merise_doc() -> String {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    std::fs::read_to_string(format!("{dir}/../../docs/merise.md")).unwrap()
+}
+
+#[test]
+fn draw_is_documented_and_says_the_same_as_json() {
+    let dir = scratch("draw-json");
+    let file = corpus("gestpret.fg");
+    let path = dir.join("gestpret.svg").display().to_string();
+    let (_, text, _) = run(&["draw", &file, &path]);
+    let shown = text
+        .replace(&file, "gestpret.fg")
+        .replace(&path, "gestpret.svg");
+    assert!(
+        merise_doc().contains(&format!("```\n{shown}```")),
+        "{shown}"
+    );
+
+    let (code, out, err) = run(&["--json", "draw", &file, &path]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let all = objects(&out);
+    assert_eq!(all.len(), 1);
+    assert_eq!(keys(&all[0]), ["kind", "file", "key", "args", "text"]);
+    assert_eq!(string(&all[0], "kind"), "rendered");
+    assert_eq!(string(&all[0], "file"), file);
+    assert_eq!(string(&all[0], "key"), "cli.drawn");
+    assert_eq!(string(&all[0], "text"), text.trim_end());
+}
+
+#[test]
+fn a_drawing_takes_its_title_from_its_file_and_its_direction_from_the_header() {
+    let dir = scratch("draw-title");
+    let source = std::fs::read_to_string(corpus("gestpret.fg")).unwrap();
+    let draw = |name: &str, source: &str| {
+        let file = dir.join(name).display().to_string();
+        let image = dir.join("out.svg");
+        std::fs::write(&file, source).unwrap();
+        let (code, _, err) = run(&["draw", &file, &image.display().to_string()]);
+        assert_eq!(code, 0, "{err}");
+        std::fs::read_to_string(image).unwrap()
+    };
+    // The directory and the extension do not count, only the name.
+    let same = draw("gestpret.fg", &source);
+    assert!(same.as_bytes() == drawn("gestpret"));
+    let other = draw("prêts & retours.v2.fg", &source);
+    let title = "<title>prêts &amp; retours.v2</title>";
+    assert_eq!(other, same.replacen("<title>gestpret</title>", title, 1));
+
+    let image = dir.join("stdin.svg");
+    let path = image.display().to_string();
+    let (code, out, _) = run_with(&["draw", "-", &path], source.as_bytes());
+    assert_eq!(code, 0);
+    assert!(out.starts_with("<stdin>: drawn into "), "{out}");
+    let piped = std::fs::read_to_string(&image).unwrap();
+    assert!(piped.contains("<title>stdin</title>"));
+
+    // `@direction` reaches the layout: the drawing is another one.
+    assert!(!source.contains("@direction down"));
+    let down = source.replace("@notation merise\n", "@notation merise\n@direction down\n");
+    let down = draw("gestpret.fg", &down.replace("@direction right\n", ""));
+    assert_ne!(down, same);
+}
+
+#[test]
+fn an_empty_model_is_an_empty_sheet() {
+    let dir = scratch("draw-empty");
+    let path = dir.join("void.png").display().to_string();
+    let (code, out, err) = run_with(&["draw", "-", &path], b"@notation merise\n");
+    assert_eq!(code, 0, "{err}");
+    assert!(out.ends_with(" (0 entities, 0 associations)\n"), "{out}");
+    assert_eq!(png_size(&std::fs::read(&path).unwrap()), (20, 20));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_or_an_image_that_cannot_be_written_exits_two() {
+    let dir = scratch("draw-io");
+    let inside = dir.join("absent").join("g.svg").display().to_string();
+    let (code, out, err) = run(&["draw", &corpus("gestpret.fg"), &inside]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(
+        err.starts_with(&format!("{inside}: cannot write: ")),
+        "{err}"
+    );
+    let path = dir.join("g.svg").display().to_string();
+    let (code, _, err) = run(&["draw", "absent.fg", &path]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("absent.fg: cannot read: "), "{err}");
+}
+
 // ---------------------------------------------------------- standard input
 
 #[test]
@@ -939,6 +1148,13 @@ fn a_wrong_call_exits_two_with_the_usage() {
         &["render", "g", "l"],
         &["render", "g", "l", "out.pdf"],
         &["render", "g", "l", "out.png", "--scale", "deux"],
+        &["draw", "a.fg"],
+        &["draw", "a.fg", "out.pdf"],
+        &["draw", "a.fg", "out"],
+        &["draw", "a.fg", "-"],
+        &["draw", "a.fg", "out.png", "--scale"],
+        &["draw", "a.fg", "out.png", "--scale", "2.5"],
+        &["draw", "a.fg", "out.png", "--size", "2"],
         &["graphml", "x"],
         &["--lang"],
         &["--help", "x"],

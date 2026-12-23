@@ -581,6 +581,24 @@ fn the_notation_is_one_known_word() {
 }
 
 #[test]
+fn a_document_to_draw_declares_its_notation() {
+    let document = read("@direction right\n@notation merise\n");
+    assert_eq!(document.require_notation(), Ok("merise"));
+    // Well formed without one, and refused only when it is to be drawn; an
+    // attribute of an element declares nothing for the file.
+    for text in ["", "@direction right\n", "e A { @notation merise }\n"] {
+        let diag = read(text).require_notation().unwrap_err();
+        assert_eq!(diag.code, "SRC018");
+        assert_eq!((diag.pos.line, diag.pos.col), (1, 1), "{text}");
+        assert_eq!(
+            diag.text(),
+            "no `@notation`: a file to draw declares one, and the notations are `merise`"
+        );
+        assert_eq!(diag.message.check(Catalog::french()), Ok(()));
+    }
+}
+
+#[test]
 fn the_direction_is_one_known_word() {
     for (word, direction) in [
         ("right", Direction::Right),

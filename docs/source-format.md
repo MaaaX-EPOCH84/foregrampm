@@ -109,7 +109,9 @@ values of `@notation` and `@direction`.
 `@notation` picks the rules the content lines are read by. It must be
 one value naming a notation the format knows — `merise` only in this
 version, written so —, otherwise the file is refused with `SRC016`: a
-mistyped notation would otherwise pass for a file checked by none.
+mistyped notation would otherwise pass for a file checked by none. A file
+with no `@notation` is well formed; it can be checked and rewritten, not
+drawn: `foregram draw` refuses it with `SRC018`, rather than guess.
 
 `@direction` says in which direction the layers of the drawing follow
 one another, whatever the notation: `right`, `down`, `left` or `up`, the
@@ -436,9 +438,10 @@ numbers:
 | SRC015 | a reference to an identifier no element has — produced by the lookup, when a notation resolves a content word |
 | SRC016 | a `@notation` that does not name one known notation: an unknown word, no word, or more than one |
 | SRC017 | a `@direction` that does not name one direction: an unknown word, no word, or more than one |
+| SRC018 | a file to draw with no `@notation`, at the start of the file — produced by `foregram draw`, never by `check` |
 
 The codes are reserved here and produced by the reader, `SRC015` by its
-lookup; the
+lookup and `SRC018` when the document is to be drawn; the
 documentation of the reader lists exactly the codes it produces, and a
 test holds the two together.
 
@@ -536,7 +539,8 @@ is in the same directory.
 Two refused files are not text: in them, and only in them, `\xHH`
 stands for the byte of hexadecimal value `HH`. `SRC015` has no file
 here: only the lookup produces it, when a notation resolves a reference,
-and its file is with [the notation's](merise.md#example-files). The
+and its file is with [the notation's](merise.md#example-files). `SRC018`
+has none either: `check` accepts the files it refuses to draw. The
 accepted files show the grammar alone: those that declare `@notation
 merise` are not all valid conceptual data models, which `check` reads
 them as.

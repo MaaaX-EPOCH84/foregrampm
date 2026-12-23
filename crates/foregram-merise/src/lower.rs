@@ -50,6 +50,9 @@ pub struct Look {
     pub association_color: Color,
     /// The inside of an association.
     pub association_fill: Color,
+    /// Width of the line between the name of an association and its
+    /// properties, of the colour of its border.
+    pub separator_width: i64,
     /// The properties, and the line under those of the identifier.
     pub property_color: Color,
     /// Distance from the baseline of a property of the identifier down to
@@ -83,6 +86,7 @@ impl Default for Look {
             association_radius: 1200,
             association_color: Color::hex(0xc2410c),
             association_fill: Color::hex(0xfff7ed),
+            separator_width: 50,
             property_color: Color::hex(0x1f2933),
             underline_offset: 200,
             underline_width: 60,

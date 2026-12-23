@@ -31,7 +31,8 @@ const UNFOLDED: &str = "semicolon.fg";
 
 /// One refused file per code the reader produces, with the one refusal it
 /// gets: key, line, column. `SRC015` comes from the lookup, when a notation
-/// resolves a reference: its file is with the notation's.
+/// resolves a reference: its file is with the notation's. `SRC018` refuses
+/// a file to draw, not to read: it has none.
 const REFUSED: [(&str, &str, u32, u32); 16] = [
     ("refuse-SRC001.fg", "SRC001", 2, 5),
     ("refuse-SRC002.fg", "SRC002", 2, 4),
@@ -168,7 +169,7 @@ fn every_code_of_the_reader_has_its_file() {
         .keys()
         .filter(|k| k.starts_with("SRC") && k[3..].starts_with(|c: char| c.is_ascii_digit()))
         .map(|k| &k[..6])
-        .filter(|code| *code != "SRC015")
+        .filter(|code| !["SRC015", "SRC018"].contains(code))
         .collect();
     let files: BTreeSet<&str> = REFUSED.iter().map(|r| &r.1[..6]).collect();
     assert_eq!(files, catalogue);

@@ -57,6 +57,16 @@ impl Document {
             .map(|value| value.text.as_str())
     }
 
+    /// The notation of a document to draw. Without a `@notation` a file is
+    /// well formed, and nothing says how to read it, less so how to draw it:
+    /// refused, `SRC018`, at the start of the file, where the directive goes.
+    pub fn require_notation(&self) -> Result<&str, Diagnostic> {
+        self.notation().ok_or_else(|| {
+            let message = Message::new("SRC018").text(NOTATION.list, known(&NOTATION));
+            Diagnostic::new(Pos { line: 1, col: 1 }, message)
+        })
+    }
+
     /// The direction the header declares by `@direction`, in which the
     /// layers of the drawing follow one another; `None` when there is no
     /// such directive, and the layout then takes its own. A document read
@@ -117,6 +127,13 @@ const DIRECTION: Judged = Judged {
     list: "directions",
     words: || DIRECTIONS.iter().map(|d| d.as_str()).collect(),
 };
+
+/// The known words of a directive, as a message lists them.
+fn known(judged: &Judged) -> String {
+    let words = (judged.words)();
+    let quoted: Vec<String> = words.iter().map(|word| format!("`{word}`")).collect();
+    quoted.join(", ")
+}
 
 /// What ended a run of values.
 enum Stop {
@@ -179,11 +196,7 @@ impl<'a> Parser<'a> {
             return;
         };
         let words = (judged.words)();
-        let known = words
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let known = known(judged);
         match directive.values.as_slice() {
             [] => self.refuse(
                 directive.pos,

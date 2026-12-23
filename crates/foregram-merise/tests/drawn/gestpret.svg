@@ -34,6 +34,9 @@
 <g class="association" fill="#fff7ed" stroke="#c2410c" stroke-width="1" stroke-linejoin="round">
 <path d="M215.38 98.6 L256.98 98.6 C263.61 98.6 268.98 103.97 268.98 110.6 L268.98 164.6 C268.98 171.23 263.61 176.6 256.98 176.6 L173.78 176.6 C167.15 176.6 161.78 171.23 161.78 164.6 L161.78 110.6 C161.78 103.97 167.15 98.6 173.78 98.6 L215.38 98.6"><title>PRET</title></path>
 </g>
+<g class="separator" fill="none" stroke="#c2410c" stroke-width="0.5" stroke-linejoin="round">
+<path d="M161.78 125 L268.98 125"/>
+</g>
 <g class="entity-name" fill="#ffffff">
 <text class="text" x="14.84" y="17.84" font-size="12" font-weight="700" xml:space="preserve">MEMBRE</text>
 <text class="text" x="11.8" y="175.44" font-size="12" font-weight="700" xml:space="preserve">MATERIEL</text>

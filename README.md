@@ -17,8 +17,8 @@ graph an engine receives, the layout it returns — is described in
 [`docs/exchange-format.md`](docs/exchange-format.md).
 
 `foregram` is the product command line: it validates, rewrites in
-canonical form, measures and draws files of that format — and checks and
-rewrites the source file of a diagram, `.fg`, described in
+canonical form, measures and draws files of that format — and checks,
+rewrites and draws the source file of a diagram, `.fg`, described in
 [`docs/source-format.md`](docs/source-format.md) — and with
 `--json` writes its results and refusals as JSON, one object per line;
 `--lang fr` says them in French, English being the default. It exits 0
@@ -31,12 +31,11 @@ data model: entities, associations, properties and cardinalities, and
 what is refused, are described in [`docs/merise.md`](docs/merise.md).
 `foregram check` reads a file that declares `@notation merise` by its
 rules, and says of a valid one how many entities and associations it
-has; a file with no `@notation` is only said to be well-formed. The
-library lowers a valid model to a graph of the exchange format, each
-box sized from its text measured with the embedded font, lays a
-flat graph out with its own engine, a first simple one, and draws the
-model in colour in the look of the notation; the drawing command comes
-next.
+has; a file with no `@notation` is only said to be well-formed.
+`foregram draw` turns a valid model into an SVG or a PNG: it lowers it to
+a graph of the exchange format, each box sized from its text measured with
+the embedded font, lays the graph out with its own engine, a first simple
+one, and draws it in colour in the look of the notation.
 
 ```
 cargo test
@@ -45,6 +44,7 @@ cargo run -p foregram -- check <file.fg>...
 cargo run -p foregram -- canon <file.json|file.fg>
 cargo run -p foregram -- metrics <graph.json> <layout.json>...
 cargo run -p foregram -- render <graph.json> <layout.json> <out.svg|out.png> [--scale <n>]
+cargo run -p foregram -- draw <file.fg> <out.svg|out.png> [--scale <n>]
 ```
 
 `foregram-bench` converts the third-party formats and drives the engines

@@ -496,7 +496,8 @@ having the model and no longer the file.
 ## Drawing
 
 Once an engine has placed the graph, the model is drawn in the look of the
-notation, in colour. The drawing is a function of the library,
+notation, in colour. `foregram draw` does it all, from the source file to
+the image; see [The command](#the-command). In the library, the drawing is
 `Drawing::picture` of `foregram-merise`: it takes the layout, checked
 against the graph, and gives a picture of `foregram-render`, which writes
 itself as SVG or as PNG — see
@@ -507,7 +508,8 @@ An **entity** is a white box with a blue border and its name in white on a
 blue band, the band sharing the two round corners of the top and ending on
 a straight line; under it the properties, those of the identifier in bold
 and underlined. An **association** is a tinted box with an orange border,
-rounder than an entity, its name in orange, without a band: the two kinds
+rounder than an entity, its name in orange, without a band but with a thin
+line under it when there are properties: the two kinds
 differ by their shape as well as by their colour, and stay apart on a grey
 print. A **link** is a plain line, without an arrowhead, a CDM having no
 direction to show; its **cardinality** stands on it, against the entity,
@@ -528,6 +530,7 @@ with; this is its default:
 | corner of an association | 12 px |
 | border and name of an association | `#c2410c` |
 | inside of an association | `#fff7ed` |
+| line under the name of an association | 0.5 px |
 | properties, and line under the identifier | `#1f2933` |
 | from the baseline to the line under it | 2 px |
 | line under the identifier | 0.6 px |
@@ -540,10 +543,48 @@ of this table is taken between zero and a million pixels.
 
 The layers of the picture, from the bottom to the top, are the classes of
 the SVG: `link`, `plate`, `cardinality`, `entity`, `band`,
-`entity-border`, `association`, `entity-name`, `association-name`,
+`entity-border`, `association`, `separator`, `entity-name`,
+`association-name`,
 `property`, `identifier` — the lines under the properties. The border of
 an entity, an association and a link carry their identifier in a
 `<title>`.
+
+### The command
+
+```
+foregram draw <file.fg> <out.svg|out.png> [--scale <n>]
+```
+
+`draw` reads the file and refuses what [`check`](#checking) refuses, with
+the same codes at the same places; it then lowers the model, lays the graph
+out with the [layout engine](exchange-format.md#layout-engine) of the
+product, in the `@direction` of the file, and writes the image, SVG or PNG
+by the extension of the output file. `--scale` gives the PNG its pixels per
+pixel of the drawing, 1 by default and 8 at most; an SVG has none. The
+sheet fits the drawing and its margin. The title of the drawing is the name
+of the file without its extension, `stdin` for the standard input, `-`.
+
+```
+gestpret.fg: drawn into gestpret.svg (2 entities, 1 association)
+```
+
+A file that declares no notation is refused, though `check` finds it well
+formed: nothing says how to draw it. For a file `plain.fg` that holds
+`entity MEMBRE { #id }` alone:
+
+```
+plain.fg:1:1: error[SRC018]: no `@notation`: a file to draw declares one, and the notations are `merise`
+plain.fg: refused (1 error)
+```
+
+A refused file writes no image, and leaves the one that was there. The exit
+codes are those of `check`, 2 also when the image cannot be written, and 3
+on an [internal error](exchange-format.md#internal-errors). Under `--json`,
+the result is an object of kind `rendered`, whose key is `cli.drawn`.
+
+The same file gives the same bytes, on every machine. The four models below
+are held so, as SVG, in `crates/foregram/tests/drawn/`: they change with the
+look, and with the layout engine.
 
 ## Examples
 

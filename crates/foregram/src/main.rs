@@ -1,11 +1,12 @@
-// ForegramPM — the product's command line: validate, rewrite, measure, draw.
+// ForegramPM — the product's command line: check, rewrite, measure, lay out, draw.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `foregram` reads the interchange format and, for `check` and `canon`,
-//! the source format of a diagram; `check` also reads a file under the
-//! notation it declares, and refuses a character of a text to be drawn
-//! that the embedded font does not draw. Imports of third-party formats (GraphML, ELK, MCD)
+//! `foregram` reads the interchange format and, for `check`, `canon` and
+//! `draw`, the source format of a diagram; `check` also reads a file under
+//! the notation it declares, and refuses a character of a text to be drawn
+//! that the embedded font does not draw; `draw` goes on from there to the
+//! image: the model lowered to a graph, laid out, drawn in its look. Imports of third-party formats (GraphML, ELK, MCD)
 //! and the reference engines stay in the bench, whose output arrives here
 //! on standard input (`-`).
 //!
@@ -28,8 +29,9 @@ use foregram_graph::json::{self, Kind, quote};
 use foregram_graph::{
     Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Layout, Message, Metrics, file_report,
 };
-use foregram_merise::Cdm;
-use foregram_render::{Font, Weight};
+use foregram_layout::Options;
+use foregram_merise::{Cdm, Look};
+use foregram_render::{Font, Picture, Weight};
 use foregram_source::{Document, Element, Item};
 
 /// Everything is valid.
@@ -102,13 +104,26 @@ fn run(args: &[OsString]) -> u8 {
         }
         (Some("render"), [graph, layout, image]) => render(out, graph, layout, image.as_ref(), 1),
         (Some("render"), [graph, layout, image, flag, scale]) if flag == "--scale" => {
-            match scale.to_str().and_then(|s| s.parse::<i64>().ok()) {
+            match read_scale(scale) {
                 Some(scale) => render(out, graph, layout, image.as_ref(), scale),
+                None => usage(out),
+            }
+        }
+        (Some("draw"), [file, image]) => draw(out, file, image.as_ref(), 1),
+        (Some("draw"), [file, image, flag, scale]) if flag == "--scale" => {
+            match read_scale(scale) {
+                Some(scale) => draw(out, file, image.as_ref(), scale),
                 None => usage(out),
             }
         }
         _ => usage(out),
     }
+}
+
+/// The value of `--scale`: an integer, whose range is the rendering's to
+/// judge.
+fn read_scale(arg: &OsStr) -> Option<i64> {
+    arg.to_str().and_then(|s| s.parse().ok())
 }
 
 fn usage(out: Out) -> u8 {
@@ -150,6 +165,9 @@ impl Out {
         }
     }
 
+    /// The refusals of a file. One of them may be an internal error: it is
+    /// reported like any other, but with the exit code of a fault of the
+    /// product.
     fn refuse(self, file: &str, diags: &[Diagnostic], status: &mut u8) {
         if self.json {
             for diag in diags {
@@ -160,17 +178,8 @@ impl Out {
                 emit_err(&line);
             }
         }
-        *status = (*status).max(REFUSED);
-    }
-
-    /// A refusal that may be an internal error: reported like any other,
-    /// but with the exit code of a fault of the product.
-    fn fault(self, file: &str, diag: Diagnostic, status: &mut u8) {
-        let internal = diag.code.starts_with("INT");
-        self.refuse(file, &[diag], status);
-        if internal {
-            *status = (*status).max(INTERNAL);
-        }
+        let internal = diags.iter().any(|diag| diag.code.starts_with("INT"));
+        *status = (*status).max(if internal { INTERNAL } else { REFUSED });
     }
 
     /// An object of the JSON stream other than a refusal: its kind, its file, its message
@@ -285,32 +294,17 @@ fn check(out: Out, args: &[OsString]) -> u8 {
                 let font = match &font {
                     Ok(font) => font,
                     Err(fault) => {
-                        out.fault(&input.name, fault.clone(), &mut status);
+                        let fault = std::slice::from_ref(fault);
+                        out.refuse(&input.name, fault, &mut status);
                         continue;
                     }
                 };
-                let read = Cdm::read(&document);
-                let mut diags = match &read {
-                    Ok(_) => Vec::new(),
-                    Err(diags) => diags.clone(),
-                };
-                diags.extend(uncovered_text(font, &document, &input.bytes));
-                diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
-                match read {
-                    Ok(cdm) if diags.is_empty() => {
-                        let message = Message::new("cli.valid-merise")
-                            .text("path", &input.name)
-                            .msg(
-                                "entities",
-                                Message::count(cdm.entities.len(), "count.entity"),
-                            )
-                            .msg(
-                                "associations",
-                                Message::count(cdm.associations.len(), "count.association"),
-                            );
-                        out.said("valid", &input.name, message);
+                match read_cdm(font, &document, &input.bytes) {
+                    Ok(cdm) => {
+                        let message = Message::new("cli.valid-merise").text("path", &input.name);
+                        out.said("valid", &input.name, with_counts(message, &cdm));
                     }
-                    _ => out.refuse(&input.name, &diags, &mut status),
+                    Err(diags) => out.refuse(&input.name, &diags, &mut status),
                 }
             }
             Ok(document) => {
@@ -330,6 +324,30 @@ fn check(out: Out, args: &[OsString]) -> u8 {
         }
     }
     status
+}
+
+/// Reads a document under the Merise notation, or returns every refusal in
+/// the order of the file: those of the notation, and the characters the
+/// font does not draw.
+fn read_cdm(font: &Font, document: &Document, file: &[u8]) -> Result<Cdm, Vec<Diagnostic>> {
+    let missing = uncovered_text(font, document, file);
+    let mut diags = match Cdm::read(document) {
+        Ok(cdm) if missing.is_empty() => return Ok(cdm),
+        Ok(_) => Vec::new(),
+        Err(diags) => diags,
+    };
+    diags.extend(missing);
+    diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
+    Err(diags)
+}
+
+/// A message completed with what a model holds.
+fn with_counts(message: Message, cdm: &Cdm) -> Message {
+    let entities = Message::count(cdm.entities.len(), "count.entity");
+    let associations = Message::count(cdm.associations.len(), "count.association");
+    message
+        .msg("entities", entities)
+        .msg("associations", associations)
 }
 
 /// The characters the embedded font does not draw, in the texts a Merise
@@ -463,7 +481,7 @@ fn metrics(out: Out, graph_arg: &OsStr, layout_args: &[OsString]) -> u8 {
         let measured = match Metrics::measure(&graph, &layout) {
             Ok(measured) => measured,
             Err(diag) => {
-                out.fault(&name, diag, &mut status);
+                out.refuse(&name, &[diag], &mut status);
                 continue;
             }
         };
@@ -483,10 +501,8 @@ fn metrics(out: Out, graph_arg: &OsStr, layout_args: &[OsString]) -> u8 {
 /// Draws a placement for its graph, as SVG or PNG depending on the extension
 /// of the output file. A refused placement is not drawn.
 fn render(out: Out, graph_arg: &OsStr, layout_arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
-    let svg = match image_path.extension().and_then(|e| e.to_str()) {
-        Some("svg") => true,
-        Some("png") => false,
-        _ => return usage(out),
+    let Some(svg) = is_svg(image_path) else {
+        return usage(out);
     };
     let mut status = VALID;
     let Some(graph) = load_graph(out, graph_arg, &mut status) else {
@@ -501,24 +517,107 @@ fn render(out: Out, graph_arg: &OsStr, layout_arg: &OsStr, image_path: &Path, sc
     } else {
         foregram_render::png(&graph, &layout, &style, scale)
     };
+    if write_image(out, image_path, image, &mut status) {
+        let message =
+            about_layout("cli.rendered", &name, &layout).text("out", image_path.display());
+        out.said("rendered", &name, message);
+    }
+    status
+}
+
+/// Whether the extension of an output file asks for an SVG or for a PNG;
+/// `None` for any other.
+fn is_svg(path: &Path) -> Option<bool> {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("svg") => Some(true),
+        Some("png") => Some(false),
+        _ => None,
+    }
+}
+
+/// Writes an image into its file, and says whether it did. A refusal of the
+/// rendering has no place in a source: it is reported under the name of the
+/// image, and nothing is written.
+fn write_image(out: Out, path: &Path, image: Result<Vec<u8>, Diagnostic>, status: &mut u8) -> bool {
+    let name = path.display().to_string();
     let image = match image {
         Ok(image) => image,
         Err(diag) => {
-            out.fault(&image_path.display().to_string(), diag, &mut status);
+            out.refuse(&name, &[diag], status);
+            return false;
+        }
+    };
+    if let Err(error) = std::fs::write(path, &image) {
+        let message = Message::new("cli.unwritable")
+            .text("path", &name)
+            .text("error", error);
+        out.error(&name, message);
+        *status = (*status).max(UNUSABLE);
+        return false;
+    }
+    true
+}
+
+/// Draws a source file in the look of its notation: read and refused as by
+/// `check`, lowered to a graph, laid out by the engine of the product,
+/// drawn as SVG or PNG depending on the extension of the output file. A
+/// refused file is not drawn.
+fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
+    let Some(svg) = is_svg(image_path) else {
+        return usage(out);
+    };
+    let mut status = VALID;
+    let Some(input) = load(out, arg, &mut status) else {
+        return status;
+    };
+    let (cdm, picture) = match picture(&input.bytes, &drawing_name(arg)) {
+        Ok(drawn) => drawn,
+        Err(diags) => {
+            out.refuse(&input.name, &diags, &mut status);
             return status;
         }
     };
-    if let Err(error) = std::fs::write(image_path, &image) {
-        let path = image_path.display().to_string();
-        let message = Message::new("cli.unwritable")
-            .text("path", &path)
-            .text("error", error);
-        out.error(&path, message);
-        return UNUSABLE;
+    let image = if svg {
+        picture.svg().map(String::into_bytes)
+    } else {
+        picture.png(scale)
+    };
+    if write_image(out, image_path, image, &mut status) {
+        let message = Message::new("cli.drawn")
+            .text("path", &input.name)
+            .text("out", image_path.display());
+        out.said("rendered", &input.name, with_counts(message, &cdm));
     }
-    let message = about_layout("cli.rendered", &name, &layout).text("out", image_path.display());
-    out.said("rendered", &name, message);
     status
+}
+
+/// From the bytes of a source file to its picture, with the model it shows.
+/// The first stage that refuses stops the others, with all its refusals.
+fn picture(file: &[u8], name: &str) -> Result<(Cdm, Picture), Vec<Diagnostic>> {
+    let document = Document::parse(file)?;
+    // `merise` is the only notation the format knows: any other is refused
+    // by the reading (`SRC016`).
+    document.require_notation().map_err(|diag| vec![diag])?;
+    let font = Font::embedded(Weight::Regular).map_err(|diag| vec![diag])?;
+    let cdm = read_cdm(&font, &document, file)?;
+    let drawing = cdm.lower(name, document.direction(), &Look::default())?;
+    let layout = foregram_layout::layout(&drawing.graph, &Options::default())?;
+    debug_assert_eq!(layout.check(&drawing.graph), []);
+    let picture = drawing.picture(&layout).map_err(|diag| vec![diag])?;
+    Ok((cdm, picture))
+}
+
+/// The name of a drawing, which titles it: that of its file, without the
+/// directory and the extension, so that the image does not depend on where
+/// the command is run.
+fn drawing_name(arg: &OsStr) -> String {
+    if arg == STDIN {
+        return "stdin".to_string();
+    }
+    let path = Path::new(arg);
+    // fallback: a path that was read names a file, it has a stem
+    let stem = path.file_stem().unwrap_or(arg);
+    stem.to_string_lossy().into_owned()
 }
 
 fn load_graph(out: Out, arg: &OsStr, status: &mut u8) -> Option<Graph> {
@@ -597,10 +696,10 @@ mod tests {
         };
         let fault = || Diagnostic::new(Pos::NONE, Message::new("INT003").text("id", "e"));
         let mut status = REFUSED;
-        out.fault("g.json", fault(), &mut status);
+        out.refuse("g.json", &[fault()], &mut status);
         assert_eq!(status, INTERNAL);
         let mut status = UNUSABLE;
-        out.fault("g.json", fault(), &mut status);
+        out.refuse("g.json", &[fault()], &mut status);
         assert_eq!(status, INTERNAL);
         // A refusal of another family keeps the ordinary code.
         let refusal = Diagnostic::new(
@@ -608,7 +707,7 @@ mod tests {
             Message::new("DRW001").text("scale", 9).text("max", 8),
         );
         let mut status = VALID;
-        out.fault("g.png", refusal, &mut status);
+        out.refuse("g.png", &[refusal], &mut status);
         assert_eq!(status, REFUSED);
     }
 }

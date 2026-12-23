@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The look of a CDM: an entity is a box with its name in a band across
-//! the top, an association a rounder, tinted box, a link a plain line with
-//! its cardinality against the entity. Every line of text stands where the
+//! the top, an association a rounder, tinted box with a thin line under its
+//! name, a link a plain line with its cardinality against the entity. Every line of text stands where the
 //! lowering measured it: nothing is measured again.
 
 use foregram_graph::{Diagnostic, Layout, Message, Point, Pos, Rect, Segment, extent};
@@ -55,6 +55,7 @@ impl Drawing {
         let mut entities = Boxes::default();
         let mut associations = Boxes::default();
         let mut bands = Vec::new();
+        let mut separators = Vec::new();
         let mut underlines = Vec::new();
         let rects = layout.absolute_rects(&self.graph);
         for (node, content) in self.graph.nodes.iter().zip(&self.boxes) {
@@ -75,7 +76,11 @@ impl Drawing {
                 bands.push(plain(rounded(band, radius.min(height), bottom)));
                 (&mut entities, radius)
             } else {
-                (&mut associations, radius(look.association_radius, rect))
+                let radius = radius(look.association_radius, rect);
+                if !content.properties.is_empty() {
+                    separators.push(plain(separator(rect, content.header, radius)));
+                }
+                (&mut associations, radius)
             };
             boxes.outlines.push(Mark {
                 shape: rounded(rect, radius, radius),
@@ -115,6 +120,11 @@ impl Drawing {
                     ..line(look.association_color, look.border)
                 },
                 associations.outlines,
+            ),
+            layer(
+                "separator",
+                line(look.association_color, look.separator_width),
+                separators,
             ),
             layer("entity-name", fill(look.entity_name_color), entities.names),
             layer(
@@ -233,6 +243,19 @@ fn underline(line: &Line, corner: Point, look: &Look) -> Shape {
         width: line.width,
         height: length(look.underline_width),
     })
+}
+
+/// The line across a box, `header` under its top, from side to side: where
+/// it crosses the round corners, of radius `radius`, it stops at the curve.
+fn separator(rect: Rect, header: i64, radius: i64) -> Shape {
+    let depth = header.clamp(0, rect.height);
+    // How far the line runs from the end of the straight side, inside a
+    // corner; the half chord of the circle there gives the inset.
+    let inside = (radius - depth.min(rect.height - depth)).max(0);
+    let inset = radius - (radius * radius - inside * inside).isqrt();
+    let y = rect.y + depth;
+    let end = |x: i64| Segment::Line(Point { x, y });
+    Shape::Route(vec![end(rect.x + inset), end(rect.x + rect.width - inset)])
 }
 
 /// The outline of a rectangle, clockwise, the corners at the top and those

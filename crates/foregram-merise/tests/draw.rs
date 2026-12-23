@@ -99,6 +99,7 @@ fn the_layers_stand_in_the_documented_order() {
         "band",
         "entity-border",
         "association",
+        "separator",
         "entity-name",
         "association-name",
         "property",
@@ -264,6 +265,56 @@ fn a_corner_stops_at_half_the_smaller_side() {
     assert!(points.iter().all(|p| (0..=2640).contains(&p.y)));
 }
 
+/// The two ends of each separator of a picture.
+fn separators(picture: &Picture) -> Vec<(Point, Point)> {
+    let marks = layer(picture, "separator").marks.iter();
+    marks
+        .map(|mark| match &mark.shape {
+            Shape::Route(route) => {
+                assert_eq!(route.len(), 2);
+                (route[0].end(), route[1].end())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_line_parts_the_name_of_an_association_from_its_properties() {
+    let (drawing, layout) = gestpret(&Look::default());
+    let picture = drawing.picture(&layout).unwrap();
+    let rect = layout.absolute_rects(&drawing.graph)["PRET"];
+    // From side to side, where the band of an entity would end.
+    let y = rect.y + 2640;
+    let ends = |inset: i64, y: i64| {
+        let (left, right) = (rect.x + inset, rect.x + rect.width - inset);
+        (Point { x: left, y }, Point { x: right, y })
+    };
+    assert_eq!(separators(&picture), [ends(0, y)]);
+    let paint = layer(&picture, "separator").paint;
+    let stroke = paint.stroke.unwrap();
+    let look = Look::default();
+    assert_eq!((stroke.color, stroke.width), (look.association_color, 50));
+    assert_eq!(paint.fill, None);
+
+    // Rounder corners: the line stops at their curve. `PRET` is 78 px high,
+    // its corners of 39 px: 12.60 px above their end, on a circle, the line
+    // is short of the side by 39 - √(39² - 12.6²) = 2.09 px, rounded up.
+    let round = Look {
+        association_radius: 1_000_000,
+        ..look
+    };
+    let (drawing, layout) = gestpret(&round);
+    let picture = drawing.picture(&layout).unwrap();
+    assert_eq!(separators(&picture), [ends(210, y)]);
+
+    // An association without a property has its name alone, and no line.
+    let (mut drawing, layout) = gestpret(&look);
+    let association = drawing.boxes.iter_mut().find(|b| !b.entity).unwrap();
+    association.properties.clear();
+    assert_eq!(separators(&drawing.picture(&layout).unwrap()), []);
+}
+
 #[test]
 fn a_link_is_a_line_without_an_arrow_and_carries_its_identifier() {
     let (drawing, layout) = gestpret(&Look::default());
@@ -316,7 +367,7 @@ fn every_value_of_the_look_reaches_the_drawing() {
     let base = picture();
     let base_svg = base.svg().unwrap();
     let other = Color::hex(0x123456);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 17] = [
         ("margin", |l, _| l.margin += 100),
         ("sheet", |l, c| l.sheet = c),
         ("border", |l, _| l.border += 100),
@@ -327,6 +378,7 @@ fn every_value_of_the_look_reaches_the_drawing() {
         ("association_radius", |l, _| l.association_radius += 100),
         ("association_color", |l, c| l.association_color = c),
         ("association_fill", |l, c| l.association_fill = c),
+        ("separator_width", |l, _| l.separator_width += 100),
         ("property_color", |l, c| l.property_color = c),
         ("underline_offset", |l, _| l.underline_offset += 100),
         ("underline_width", |l, _| l.underline_width += 100),
@@ -352,6 +404,7 @@ fn a_length_out_of_bounds_is_brought_back() {
             border: extreme,
             entity_radius: extreme,
             association_radius: extreme,
+            separator_width: extreme,
             underline_offset: extreme,
             underline_width: extreme,
             link_width: extreme,
@@ -431,6 +484,10 @@ fn the_documentation_gives_the_default_look() {
             color(look.association_color),
         ),
         ("inside of an association", color(look.association_fill)),
+        (
+            "line under the name of an association",
+            px(look.separator_width),
+        ),
         (
             "properties, and line under the identifier",
             color(look.property_color),

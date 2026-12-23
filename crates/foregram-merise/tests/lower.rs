@@ -523,6 +523,7 @@ fn the_default_look_is_that_of_the_genesis() {
             association_radius: 1200,
             association_color: Color::hex(0xc2410c),
             association_fill: Color::hex(0xfff7ed),
+            separator_width: 50,
             property_color: Color::hex(0x1f2933),
             underline_offset: 200,
             underline_width: 60,

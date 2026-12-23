@@ -648,7 +648,7 @@ fn the_source_format_documentation_lists_every_code_and_no_other() {
     let produced = codes_in(&keys.join("\n"), false, SOURCE);
     let documented = codes_in(&table_rows(&doc_named("source-format.md")), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 17);
+    assert_eq!(produced.len(), 18);
 
     // Each one is provoked by at least one test of the source crate.
     let mut tests = String::new();
