@@ -85,14 +85,23 @@ are under [`corpus/bar/`](corpus/bar/README.md); those of the own engine,
 a first simple one, are beside them under
 [`corpus/engine/`](corpus/engine/README.md).
 
+Chinese, Japanese and Korean texts are drawn with a font of 40 MB, compiled
+in by default; a file that holds some declares its language, `@lang ja` for
+instance. Without them, the command is much smaller:
+
+```
+cargo build --release -p foregram --no-default-features
+```
+
 ## Library
 
 Five product crates, with no I/O and no dependency outside the `png`
 feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
 feature, in the neutral grey look or in the colours of a notation; the
-embedded font, Lato 2.015, for the width of a text, the characters it
-draws, the subset an SVG embeds and the outlines a PNG fills),
+embedded fonts, Lato 2.015 and, behind the `cjk` feature, Noto Sans CJK
+2.004, for the width of a text, the characters they
+draw, the subsets an SVG embeds and the outlines a PNG fills),
 `foregram-source` (reader of the source format, lookup by identifier,
 canonical form), `foregram-merise` (the Merise notation, from a source
 document to a conceptual data model, from the model to a graph sized from
@@ -115,7 +124,7 @@ cargo run -p foregram-layout --example place > fork.layout.json
 ## WebAssembly
 
 `scripts/wasm.sh` checks that `foregram-graph`, `foregram-render` (without
-the `png` feature), `foregram-source`, `foregram-merise` and
+the `png` and `cjk` features), `foregram-source`, `foregram-merise` and
 `foregram-layout` build for `wasm32-unknown-unknown`
 with no special flag. Only the build is held: nothing is run and no web API
 is exposed. The target is not installed by the script; if it is missing the
@@ -130,7 +139,7 @@ scripts/wasm.sh
 
 `scripts/check.sh` runs every check and prints one line per check: rustfmt,
 Clippy (default and all features, warnings denied), the tests (default and all
-features), ShellCheck on the tracked shell scripts, the WebAssembly build, and
+features), both again on the crates that draw without the CJK font, ShellCheck on the tracked shell scripts, the WebAssembly build, and
 the copyright and SPDX header of every tracked `.rs`, `.sh` and `.java` file,
 and the fingerprints of the embedded font files.
 It exits 0 when all pass and 1 otherwise; a missing tool or target counts as a
@@ -144,9 +153,11 @@ scripts/check.sh
 
 GPL v3 or later — see [LICENSE](LICENSE).
 
-The embedded font, Lato 2.015 by Łukasz Dziedzic, under
-`crates/foregram-render/fonts/`, is under the SIL Open Font License 1.1,
-with the Reserved Font Name "Lato" — see
-[OFL.txt](crates/foregram-render/fonts/OFL.txt).
+The embedded fonts, under `crates/foregram-render/fonts/`, are under the SIL
+Open Font License 1.1: Lato 2.015 by Łukasz Dziedzic, with the Reserved Font
+Name "Lato" — see [OFL.txt](crates/foregram-render/fonts/OFL.txt) —, and Noto
+Sans CJK 2.004 by Adobe — see
+[OFL-NotoSansCJK.txt](crates/foregram-render/fonts/OFL-NotoSansCJK.txt).
+Noto is a trademark of Google Inc.
 
 Maxime MARCONATO (MaaaX / EPOCH84)

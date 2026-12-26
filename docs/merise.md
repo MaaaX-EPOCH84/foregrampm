@@ -357,26 +357,29 @@ file, read from the standard input:
 
 Every text the drawing will show — the label of an entity or an
 association, and each property — is also checked against the embedded
-font, Lato 2.015, described with the [rendering](exchange-format.md#embedded-font).
+fonts, Lato and a CJK font, described with the
+[rendering](exchange-format.md#embedded-fonts).
 Identifiers, link targets and cardinalities are ASCII by their own rules.
-A character the font does not draw is refused with `FNT001`, at the
+A character the fonts do not draw is refused with `FNT001`, at the
 column where it stands, the escapes of a string counted as written; a
 combining mark is refused too, the precomposed letter being the way to
-write it. These refusals come with those of the notation, in the order
-of the file. For a file `font.fg`:
+write it. A character that takes the CJK font, in a file that declares no
+`@lang`, is refused with `FNT002`: the first of the file alone, one
+directive answering for all of them. These refusals come with those of
+the notation, in the order of the file. For a file `font.fg`:
 
 ```
 @notation merise
 
-entity CLIENT "Client 客户" {
+entity CLIENT "Client 客户 😀" {
   #numéro
   "pre\u{301}nom"
 }
 ```
 
 ```
-font.fg:3:23: error[FNT001]: character U+5BA2 is not in the embedded font, Lato 2.015
-font.fg:3:24: error[FNT001]: character U+6237 is not in the embedded font, Lato 2.015
+font.fg:3:23: error[FNT002]: character U+5BA2 takes the CJK font, whose forms depend on the language: `@lang` declares one of `ja`, `zh-Hans`, `zh-Hant`, `ko`
+font.fg:3:26: error[FNT001]: character U+1F600 is not in the embedded fonts
 font.fg:5:7: error[FNT001]: combining mark U+0301 cannot be placed without shaping: write the precomposed character
 font.fg: refused (3 errors)
 ```
@@ -408,7 +411,7 @@ reads it.
 directive it gives none, and the layout goes `right`.
 
 **Sizes.** The exchange format carries no text, only sizes. They come
-from the text, measured with the [embedded font](exchange-format.md#embedded-font)
+from the text, measured with the [embedded fonts](exchange-format.md#embedded-fonts)
 — the sum of the advances, no kerning — at the sizes of one look:
 
 | Text | Size | Weight |
@@ -489,8 +492,8 @@ limits of the exchange format: an identifier of more than 255
 characters — or two that make the identifier of an edge longer — and a
 box larger than its coordinates allow are refused with the code of the
 exchange format, `SCH007` or `SCH008`, at the element or the link. A
-character the font does not draw is refused with `FNT001`, as by
-`check`, but at the element for a name and at the property, the lowering
+character the fonts do not draw is refused with the codes of `check`,
+`FNT001` to `FNT003`, but at the element for a name and at the property, the lowering
 having the model and no longer the file.
 
 ## Drawing
@@ -568,6 +571,36 @@ of the file without its extension, `stdin` for the standard input, `-`.
 gestpret.fg: drawn into gestpret.svg (2 entities, 1 association)
 ```
 
+A model whose texts are in Chinese, Japanese or Korean declares the
+language, which picks the forms of the characters:
+
+```
+@notation merise
+@lang ja
+
+entity CUSTOMER "顧客" {
+  #顧客番号
+  氏名
+  電話番号
+}
+
+entity PRODUCT "商品" {
+  #商品コード
+  商品名
+  "単価 (€)"
+}
+
+association ORDER "注文する" {
+  注文日
+  数量
+  CUSTOMER 0,n
+  PRODUCT 0,n
+}
+```
+
+Identifiers stay ASCII; the labels and the properties are what the drawing
+shows.
+
 A file that declares no notation is refused, though `check` finds it well
 formed: nothing says how to draw it. For a file `plain.fg` that holds
 `entity MEMBRE { #id }` alone:
@@ -583,8 +616,9 @@ on an [internal error](exchange-format.md#internal-errors). Under `--json`,
 the result is an object of kind `rendered`, whose key is `cli.drawn`.
 
 The same file gives the same bytes, on every machine. The four models below
-are held so, as SVG, in `crates/foregram/tests/drawn/`: they change with the
-look, and with the layout engine.
+and the one in Japanese above are held so, as SVG, in
+`crates/foregram/tests/drawn/`: they change with the look, and with the
+layout engine.
 
 ## Examples
 

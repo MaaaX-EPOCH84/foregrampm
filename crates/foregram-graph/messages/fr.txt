@@ -114,8 +114,10 @@ DRW002 = une image de {width} x {height} pixels dépasse {max} pixels
 DRW003 = échec de l'encodage PNG : {error}
 
 # Police embarquée : un texte que le dessin montrerait
-FNT001 = le caractère {char} n'est pas dans la police embarquée, Lato 2.015
+FNT001 = le caractère {char} n'est pas dans les polices embarquées
 FNT001.combining = la marque combinante {char} ne se place pas sans mise en forme : écrire le caractère précomposé
+FNT002 = le caractère {char} demande la police CJK, dont les formes dépendent de la langue : `@lang` en déclare une parmi {langs}
+FNT003 = le caractère {char} demande la police CJK, absente de cette version compilée (feature Cargo `cjk`)
 
 # Erreurs internes : un invariant du produit est rompu, le fichier peut être juste
 INT001 = erreur interne, à signaler : le nœud « {id} » n'a pas de place dans un placement tenu pour vérifié
@@ -149,6 +151,9 @@ SRC017 = direction `{name}` inconnue : les directions sont {directions}
 SRC017.none = `@direction` ne nomme aucune direction : les directions sont {directions}
 SRC017.many = `@direction` nomme une seule direction, pas {n} : les directions sont {directions}
 SRC018 = pas de `@notation` : un fichier à dessiner en déclare une, et les notations sont {notations}
+SRC019 = langue `{name}` inconnue : les langues sont {langs}
+SRC019.none = `@lang` ne nomme aucune langue : les langues sont {langs}
+SRC019.many = `@lang` nomme une seule langue, pas {n} : les langues sont {langs}
 
 # Notation Merise : le modèle conceptuel de données
 MER001 = sorte `{kind}` : un élément Merise est une `entity` ou une `association`

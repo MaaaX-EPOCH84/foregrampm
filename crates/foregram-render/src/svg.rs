@@ -4,9 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use foregram_graph::{Diagnostic, Point, Pos, Rect, Segment};
+use foregram_graph::{Diagnostic, Lang, Point, Pos, Rect, Segment};
 
-use crate::font::{Font, Weight};
+use crate::cjk;
+use crate::font::{Font, Uncovered, Weight};
 use crate::picture::{Color, Picture};
 use crate::scene::{Class, Scene, Shape, Style, Text};
 
@@ -14,7 +15,7 @@ use crate::scene::{Class, Scene, Shape, Style, Text};
 /// pixel without going through a float; one stylesheet rule per class, which
 /// the bench can replace; a `<title>` on each element that has an identifier.
 /// The texts' fonts, `fonts`, read and their characters checked by the
-/// caller, are embedded as one subset per weight; a scene without text
+/// caller, are embedded as one subset per weight and font; a scene without text
 /// carries neither font nor text rule.
 pub(crate) fn write(
     scene: &Scene,
@@ -41,10 +42,12 @@ pub(crate) fn write_picture(
 ) -> Result<String, Diagnostic> {
     let mut out = head(&picture.title, picture.view);
     let faces = faces(picture.texts(), fonts)?;
-    if !faces.is_empty() {
+    if !faces.rules.is_empty() {
         out.push_str(&format!(
-            "<style>\n{faces}.{}{{stroke:none;{FAMILY}}}\n</style>\n",
-            Class::Text.name()
+            "<style>\n{}.{}{{stroke:none;{}}}\n</style>\n",
+            faces.rules,
+            Class::Text.name(),
+            family(faces.cjk)
         ));
     }
     out.push_str(&format!(
@@ -153,33 +156,57 @@ fn text_attrs(text: &Text, class: Option<&str>) -> String {
     )
 }
 
-/// The `@font-face` rules of the drawn texts: one per weight they use, the
-/// subset of that weight holding their characters, in base 64.
+/// The fonts a drawing embeds.
+struct Faces {
+    /// Their `@font-face` rules; empty for a drawing without a text.
+    rules: String,
+    /// The language of the CJK font, when a text takes a character from it.
+    cjk: Option<Lang>,
+}
+
+/// The fonts of the drawn texts: for each weight they use, the subset of
+/// Lato holding their characters, then that of the CJK font for those Lato
+/// does not have, in base 64. A font that draws none of them is left out.
 fn faces<'a>(
     texts: impl Iterator<Item = &'a Text>,
     fonts: &BTreeMap<Weight, Font>,
-) -> Result<String, Diagnostic> {
+) -> Result<Faces, Diagnostic> {
     let mut chars: BTreeMap<Weight, String> = BTreeMap::new();
     for text in texts {
         chars.entry(text.weight).or_default().push_str(&text.text);
     }
-    let mut out = String::new();
+    let mut out = Faces {
+        rules: String::new(),
+        cjk: None,
+    };
     for (weight, font) in fonts {
         // fallback: the fonts were read for the weights of the texts, so each has its characters
         let text = chars.get(weight).map_or("", String::as_str);
         // The characters were checked with the fonts: a refusal here would
         // still be told, without a position, as there.
-        let subset = font
-            .subset(text)
-            .map_err(|uncovered| uncovered.diagnostic(Pos::NONE))?;
+        let refused = |uncovered: Uncovered| uncovered.diagnostic(Pos::NONE);
         let number = match weight {
             Weight::Regular => 400,
             Weight::Bold => 700,
         };
-        out.push_str(&format!(
-            "@font-face{{font-family:\"Lato\";font-weight:{number};src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
-            base64(&subset)
-        ));
+        let (lato, _) = font.split(text).map_err(refused)?;
+        if !lato.is_empty() {
+            let subset = font.subset(text).map_err(refused)?;
+            out.rules.push_str(&format!(
+                "@font-face{{font-family:\"Lato\";font-weight:{number};src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
+                base64(&subset)
+            ));
+        }
+        if let Some(lang) = font.lang()
+            && let Some(subset) = font.cjk_subset(text).map_err(refused)?
+        {
+            out.cjk = Some(lang);
+            out.rules.push_str(&format!(
+                "@font-face{{font-family:\"{}\";font-weight:{number};src:url(data:font/otf;base64,{}) format(\"opentype\")}}\n",
+                cjk::family(lang),
+                base64(&subset)
+            ));
+        }
     }
     Ok(out)
 }
@@ -207,7 +234,7 @@ fn rect_attrs(rect: Rect, class: Option<&str>) -> String {
 /// The stylesheet: the font faces, then one rule per class, the values
 /// coming from the style; the rule of the texts only when there are fonts,
 /// hence texts.
-fn stylesheet(style: &Style, faces: &str) -> String {
+fn stylesheet(style: &Style, faces: &Faces) -> String {
     let rules = [
         (Class::Sheet, format!("fill:{}", gray(style.sheet))),
         (
@@ -257,15 +284,16 @@ fn stylesheet(style: &Style, faces: &str) -> String {
         ),
     ];
     let mut out = String::from("<style>\n");
-    out.push_str(faces);
+    out.push_str(&faces.rules);
     for (class, rule) in rules {
         out.push_str(&format!(".{}{{{rule}}}\n", class.name()));
     }
-    if !faces.is_empty() {
+    if !faces.rules.is_empty() {
         out.push_str(&format!(
-            ".{}{{fill:{};{FAMILY}}}\n",
+            ".{}{{fill:{};{}}}\n",
             Class::Text.name(),
-            gray(style.ink)
+            gray(style.ink),
+            family(faces.cjk)
         ));
     }
     out.push_str("</style>\n");
@@ -274,9 +302,21 @@ fn stylesheet(style: &Style, faces: &str) -> String {
 
 /// The font of the texts. A font the viewer substitutes for the embedded one,
 /// when it ignores it, is kept from kerning and ligatures: the embedded
-/// subset has no table for either.
-const FAMILY: &str =
-    "font-family:\"Lato\",sans-serif;font-kerning:none;font-variant-ligatures:none";
+/// subsets have no table for either. With CJK characters, their font comes
+/// second, and the viewer is kept from the spaces it may add between scripts
+/// or trim around the punctuation: the widths were measured without.
+fn family(cjk: Option<Lang>) -> String {
+    let (second, spacing) = match cjk {
+        None => (String::new(), ""),
+        Some(lang) => (
+            format!("\"{}\",", cjk::family(lang)),
+            ";text-autospace:no-autospace;text-spacing-trim:space-all",
+        ),
+    };
+    format!(
+        "font-family:\"Lato\",{second}sans-serif;font-kerning:none;font-variant-ligatures:none{spacing}"
+    )
+}
 
 /// Bytes in base 64, standard alphabet, padded.
 fn base64(bytes: &[u8]) -> String {

@@ -15,6 +15,9 @@ publish.workspace = true
 [features]
 # Only the PNG brings a dependency: without the feature, the crate has none.
 png = ["dep:png"]
+# Compiles in the CJK font, 40 MB in two weights: without the feature, a CJK
+# character is refused.
+cjk = []
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }

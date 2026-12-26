@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use foregram_graph::{Diagnostic, Rect};
+use foregram_graph::{Diagnostic, Lang, Rect};
 
 use crate::scene::{Shape, Text, read_fonts};
 
@@ -95,20 +95,33 @@ impl Picture {
     /// The SVG of the picture: a group per layer, which carries its class
     /// and its paint, so that a rule of the page on the class wins over
     /// them; the texts kept as `<text>`, their font embedded, as in the SVG
-    /// of a scene. A character the font does not draw is refused, `FNT001`,
-    /// without a position.
+    /// of a scene. A character the font does not draw is refused, family
+    /// `FNT`, without a position.
     pub fn svg(&self) -> Result<String, Diagnostic> {
-        crate::svg::write_picture(self, &read_fonts(self.texts())?)
+        self.svg_in(None)
+    }
+
+    /// The SVG of a picture whose texts are in a language, as
+    /// `Scene::svg_in` takes it.
+    pub fn svg_in(&self, lang: Option<Lang>) -> Result<String, Diagnostic> {
+        crate::svg::write_picture(self, &read_fonts(self.texts(), lang)?)
     }
 
     /// The PNG of the picture, in colour, RGB on 8 bits, at `scale` pixels
     /// per pixel of the drawing. Refuses what `Scene::png` refuses: a scale
     /// outside 1 to `SCALE_MAX` (DRW001), an image of more than
     /// `PIXELS_MAX` pixels (DRW002), a character the font does not draw
-    /// (FNT001, without a position).
+    /// (family `FNT`, without a position).
     #[cfg(feature = "png")]
     pub fn png(&self, scale: i64) -> Result<Vec<u8>, Diagnostic> {
-        crate::raster::render_picture(self, scale, &read_fonts(self.texts())?)
+        self.png_in(scale, None)
+    }
+
+    /// The PNG of a picture whose texts are in a language, as
+    /// `Scene::svg_in` takes it.
+    #[cfg(feature = "png")]
+    pub fn png_in(&self, scale: i64, lang: Option<Lang>) -> Result<Vec<u8>, Diagnostic> {
+        crate::raster::render_picture(self, scale, &read_fonts(self.texts(), lang)?)
     }
 
     /// The texts the picture draws, in drawing order.

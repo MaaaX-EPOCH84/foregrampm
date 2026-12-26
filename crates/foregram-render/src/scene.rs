@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use foregram_graph::{
-    Diagnostic, Graph, Layout, Message, Point, Pos, Rect, Segment, extent, polyline,
+    Diagnostic, Graph, Lang, Layout, Message, Point, Pos, Rect, Segment, extent, polyline,
 };
 
 use crate::font::{Font, Weight};
@@ -125,7 +125,7 @@ pub struct Text {
     pub size: i64,
     /// The weight of the font.
     pub weight: Weight,
-    /// The characters, every one drawn by the embedded font.
+    /// The characters, every one drawn by the embedded fonts.
     pub text: String,
 }
 
@@ -271,19 +271,38 @@ impl Scene {
     /// The SVG of the scene, hundredths of a pixel converted to pixels. Its
     /// texts are kept as `<text>`, which a search finds, with the subset of
     /// each weight they use embedded. A character the font does not draw is
-    /// refused, `FNT001`, without a position: the scene has none to give.
+    /// refused, family `FNT`, without a position: the scene has none to give.
     pub fn svg(&self, style: &Style) -> Result<String, Diagnostic> {
-        crate::svg::write(self, style, &read_fonts(self.texts())?)
+        self.svg_in(style, None)
+    }
+
+    /// The SVG of a scene whose texts are in a language: the CJK font, in
+    /// the forms of that language, draws the characters Lato does not have,
+    /// and its subsets are embedded beside those of Lato.
+    pub fn svg_in(&self, style: &Style, lang: Option<Lang>) -> Result<String, Diagnostic> {
+        crate::svg::write(self, style, &read_fonts(self.texts(), lang)?)
     }
 
     /// The PNG of the scene, in greyscale, at `scale` pixels per pixel of
     /// the drawing, its texts drawn from the outlines of the font. Refuses
     /// a scale outside 1 to `SCALE_MAX` (DRW001), an image of more than
     /// `PIXELS_MAX` pixels (DRW002), and a character the font does not draw
-    /// (FNT001, without a position).
+    /// (family `FNT`, without a position).
     #[cfg(feature = "png")]
     pub fn png(&self, style: &Style, scale: i64) -> Result<Vec<u8>, Diagnostic> {
-        crate::raster::render(self, style, scale, &read_fonts(self.texts())?)
+        self.png_in(style, scale, None)
+    }
+
+    /// The PNG of a scene whose texts are in a language, as
+    /// [`Scene::svg_in`] takes it.
+    #[cfg(feature = "png")]
+    pub fn png_in(
+        &self,
+        style: &Style,
+        scale: i64,
+        lang: Option<Lang>,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        crate::raster::render(self, style, scale, &read_fonts(self.texts(), lang)?)
     }
 
     /// The texts the scene draws, in drawing order.
@@ -295,16 +314,17 @@ impl Scene {
     }
 }
 
-/// The weights of the font the drawn texts use, read, every character
-/// checked: the first one the font does not draw, in drawing order, is
+/// The weights of the fonts the drawn texts use, read for a language, every
+/// character checked: the first one the fonts do not draw, in drawing order, is
 /// refused.
 pub(crate) fn read_fonts<'a>(
     texts: impl Iterator<Item = &'a Text>,
+    lang: Option<Lang>,
 ) -> Result<BTreeMap<Weight, Font>, Diagnostic> {
     let mut fonts: BTreeMap<Weight, Font> = BTreeMap::new();
     for text in texts {
         if let Entry::Vacant(entry) = fonts.entry(text.weight) {
-            entry.insert(Font::embedded(text.weight)?);
+            entry.insert(Font::embedded_in(text.weight, lang)?);
         }
         if let Some(font) = fonts.get(&text.weight)
             && let Some(&uncovered) = font.uncovered(&text.text).first()

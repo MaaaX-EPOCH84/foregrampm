@@ -5,6 +5,8 @@
 // A failing test must stop dead: the product's rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+#[cfg(feature = "cjk")]
+use foregram_graph::Lang;
 use foregram_graph::{Point, Rect};
 use foregram_render::{Class, Font, Item, Scene, Shape, Style, Text, Weight};
 
@@ -250,7 +252,7 @@ fn a_character_the_font_does_not_draw_is_refused_without_a_position() {
     let style = Style::default();
     let scene = texts(vec![
         text(500, 2200, 1300, Weight::Regular, "ok"),
-        text(500, 2200, 1300, Weight::Bold, "x中"),
+        text(500, 2200, 1300, Weight::Bold, "xب"),
         text(500, 2200, 1300, Weight::Regular, "😀"),
     ]);
     for fault in [
@@ -261,12 +263,112 @@ fn a_character_the_font_does_not_draw_is_refused_without_a_position() {
         assert!(fault.pos.is_none());
         assert_eq!(
             fault.text(),
-            "character U+4E2D is not in the embedded font, Lato 2.015"
+            "character U+0628 is not in the embedded fonts"
         );
     }
     // A text that is not drawn is not judged.
     let scene = texts(vec![text(500, 2200, 0, Weight::Regular, "中")]);
     assert!(scene.svg(&style).is_ok());
+}
+
+/// A scene of texts across both fonts, in both weights, one character past
+/// U+FFFF.
+#[cfg(feature = "cjk")]
+fn cjk_scene() -> Scene {
+    texts(vec![
+        text(500, 1300, 1300, Weight::Bold, "顧客 (client)"),
+        text(500, 2700, 1300, Weight::Regular, "直骨、한글 かな𠮟 é"),
+    ])
+}
+
+#[cfg(feature = "cjk")]
+#[test]
+fn a_scene_in_a_language_renders_to_the_golden_svg_and_png() {
+    let style = Style::default();
+    let svg = cjk_scene().svg_in(&style, Some(Lang::Ja)).unwrap();
+    assert_eq!(svg.as_bytes(), golden("cjk.svg"));
+    let png = cjk_scene().png_in(&style, 4, Some(Lang::Ja)).unwrap();
+    assert_eq!(decode(&png), decode(&golden("cjk.png")));
+
+    // Two faces a weight, Lato first, then the CJK font under its name.
+    let faces: Vec<&str> = svg
+        .lines()
+        .filter_map(|l| l.strip_prefix("@font-face{font-family:"))
+        .map(|l| l.split(";src").next().unwrap())
+        .collect();
+    assert_eq!(
+        faces,
+        [
+            "\"Lato\";font-weight:400",
+            "\"Noto Sans CJK JP\";font-weight:400",
+            "\"Lato\";font-weight:700",
+            "\"Noto Sans CJK JP\";font-weight:700",
+        ]
+    );
+    assert!(svg.contains(
+        "font-family:\"Lato\",\"Noto Sans CJK JP\",sans-serif;font-kerning:none;font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:space-all}"
+    ));
+
+    // Each language draws its own forms.
+    let mut drawn: Vec<Vec<u8>> = Lang::ALL
+        .iter()
+        .map(|&lang| decode(&cjk_scene().png_in(&style, 4, Some(lang)).unwrap()).2)
+        .collect();
+    drawn.sort();
+    drawn.dedup();
+    assert!(drawn.len() >= 3, "{}", drawn.len());
+}
+
+#[cfg(feature = "cjk")]
+#[test]
+fn a_language_changes_nothing_to_a_text_lato_covers() {
+    let style = Style::default();
+    for lang in Lang::ALL {
+        let svg = scene().svg_in(&style, Some(lang)).unwrap();
+        assert_eq!(svg.as_bytes(), golden("text.svg"));
+        let png = scene().png_in(&style, 2, Some(lang)).unwrap();
+        assert_eq!(decode(&png), decode(&golden("text.png")));
+    }
+    // A text the CJK font draws alone embeds no font of Latin letters.
+    let scene = texts(vec![text(500, 2200, 1300, Weight::Regular, "中")]);
+    let svg = scene.svg_in(&style, Some(Lang::Ko)).unwrap();
+    assert_eq!(svg.matches("@font-face").count(), 1);
+    assert!(svg.contains("@font-face{font-family:\"Noto Sans CJK KR\""));
+}
+
+#[cfg(feature = "cjk")]
+#[test]
+fn an_ideograph_is_drawn_where_its_width_says() {
+    // `口` is a frame inside the em: 20 px wide at 20 px, its ink inside,
+    // and a text after it starts at its advance.
+    let style = Style::default();
+    let png = |items| {
+        let scene = texts(items);
+        decode(&scene.png_in(&style, 4, Some(Lang::Ja)).unwrap())
+    };
+    let whole = png(vec![text(500, 2200, 2000, Weight::Regular, "口|口")]);
+    let bar = Font::embedded(Weight::Regular).unwrap();
+    let bar = bar.width("|", 2000).unwrap();
+    let cut = png(vec![
+        text(500, 2200, 2000, Weight::Regular, "口"),
+        text(2500, 2200, 2000, Weight::Regular, "|"),
+        text(2500 + bar, 2200, 2000, Weight::Regular, "口"),
+    ]);
+    assert_eq!(whole, cut);
+    let (w, h, pixels) = png(vec![text(500, 2200, 2000, Weight::Regular, "口")]);
+    let ink = |x: u32, y: u32| pixels[(y * w + x) as usize] < 255;
+    let columns: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| ink(x, y))).collect();
+    let rows: Vec<u32> = (0..h).filter(|&y| (0..w).any(|x| ink(x, y))).collect();
+    assert!(
+        columns[0] > 20 && *columns.last().unwrap() < 100,
+        "{columns:?}"
+    );
+    assert!(
+        rows[0] > 88 - 80 && *rows.last().unwrap() < 88 + 10,
+        "{rows:?}"
+    );
+    // A frame: its middle is empty.
+    assert!(!ink(60, 58));
 }
 
 /// Base 64 back to bytes, standard alphabet, padded.

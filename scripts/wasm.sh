@@ -5,10 +5,10 @@
 #
 # Usage: scripts/wasm.sh
 #
-# Compiles `foregram-graph`, `foregram-render` (without the `png` feature),
-# `foregram-source`, `foregram-merise` and `foregram-layout` for
-# `wasm32-unknown-unknown`, with no particular flag. Only compilation is held: nothing is run, no web API is
-# exposed.
+# Compiles `foregram-graph`, `foregram-render` (without the `png` and
+# `cjk` features), `foregram-source`, `foregram-merise` and `foregram-layout`
+# for `wasm32-unknown-unknown`, with no particular flag. Only compilation is
+# held: nothing is run, no web API is exposed.
 # The target is never installed here; if it is missing, the script says so.
 #
 # Exit codes: 0 compiles, 1 compilation fails, 2 tool or target missing.

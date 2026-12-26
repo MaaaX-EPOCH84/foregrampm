@@ -5,7 +5,7 @@
 //! `foregram` reads the interchange format and, for `check`, `canon` and
 //! `draw`, the source format of a diagram; `check` also reads a file under
 //! the notation it declares, and refuses a character of a text to be drawn
-//! that the embedded font does not draw; `draw` goes on from there to the
+//! that the embedded fonts do not draw; `draw` goes on from there to the
 //! image: the model lowered to a graph, laid out, drawn in its look. Imports of third-party formats (GraphML, ELK, MCD)
 //! and the reference engines stay in the bench, whose output arrives here
 //! on standard input (`-`).
@@ -27,7 +27,7 @@ use std::process::ExitCode;
 
 use foregram_graph::json::{self, Kind, quote};
 use foregram_graph::{
-    Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Layout, Message, Metrics, file_report,
+    Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Lang, Layout, Message, Metrics, file_report,
 };
 use foregram_layout::Options;
 use foregram_merise::{Cdm, Look};
@@ -282,8 +282,6 @@ fn validate(out: Out, graph_arg: &OsStr, layout_args: &[OsString]) -> u8 {
 /// Every file is read, even after a refusal.
 fn check(out: Out, args: &[OsString]) -> u8 {
     let mut status = VALID;
-    // Both weights cover the same characters: the regular one answers for both.
-    let font = Font::embedded(Weight::Regular);
     for arg in args {
         let Some(input) = load(out, arg, &mut status) else {
             continue;
@@ -291,15 +289,7 @@ fn check(out: Out, args: &[OsString]) -> u8 {
         match Document::parse(&input.bytes) {
             // `Document::parse` refuses any other notation (`SRC016`).
             Ok(document) if document.notation() == Some("merise") => {
-                let font = match &font {
-                    Ok(font) => font,
-                    Err(fault) => {
-                        let fault = std::slice::from_ref(fault);
-                        out.refuse(&input.name, fault, &mut status);
-                        continue;
-                    }
-                };
-                match read_cdm(font, &document, &input.bytes) {
+                match read_cdm(&document, &input.bytes) {
                     Ok(cdm) => {
                         let message = Message::new("cli.valid-merise").text("path", &input.name);
                         out.said("valid", &input.name, with_counts(message, &cdm));
@@ -328,9 +318,11 @@ fn check(out: Out, args: &[OsString]) -> u8 {
 
 /// Reads a document under the Merise notation, or returns every refusal in
 /// the order of the file: those of the notation, and the characters the
-/// font does not draw.
-fn read_cdm(font: &Font, document: &Document, file: &[u8]) -> Result<Cdm, Vec<Diagnostic>> {
-    let missing = uncovered_text(font, document, file);
+/// fonts do not draw in the language of the file.
+fn read_cdm(document: &Document, file: &[u8]) -> Result<Cdm, Vec<Diagnostic>> {
+    // Both weights cover the same characters: the regular one answers for both.
+    let font = Font::embedded_in(Weight::Regular, document.lang()).map_err(|diag| vec![diag])?;
+    let missing = uncovered_text(&font, document, file);
     let mut diags = match Cdm::read(document) {
         Ok(cdm) if missing.is_empty() => return Ok(cdm),
         Ok(_) => Vec::new(),
@@ -350,13 +342,15 @@ fn with_counts(message: Message, cdm: &Cdm) -> Message {
         .msg("associations", associations)
 }
 
-/// The characters the embedded font does not draw, in the texts a Merise
+/// The characters the embedded fonts do not draw, in the texts a Merise
 /// drawing shows: the label of each entity and association, and each of
 /// their properties — a content line of one value. Identifiers, link
 /// targets and cardinalities are ASCII by their own rules. Each character
-/// is refused where it stands in the file.
+/// is refused where it stands in the file; of those that only lack a
+/// language, or a font this build does not hold, the first alone: one
+/// directive, or one other build, answers for all of them.
 fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
+    let mut diags: Vec<Diagnostic> = Vec::new();
     for element in &document.elements {
         if !matches!(element.kind.as_str(), "entity" | "association") {
             continue;
@@ -367,7 +361,11 @@ fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnost
         });
         for value in element.label.iter().chain(properties) {
             for missing in font.uncovered(&value.text) {
-                diags.push(missing.diagnostic(value.char_pos(file, missing.index)));
+                let diag = missing.diagnostic(value.char_pos(file, missing.index));
+                let once = matches!(diag.code, "FNT002" | "FNT003");
+                if !once || diags.iter().all(|other| other.code != diag.code) {
+                    diags.push(diag);
+                }
             }
         }
     }
@@ -570,7 +568,7 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
     let Some(input) = load(out, arg, &mut status) else {
         return status;
     };
-    let (cdm, picture) = match picture(&input.bytes, &drawing_name(arg)) {
+    let (cdm, picture, lang) = match picture(&input.bytes, &drawing_name(arg)) {
         Ok(drawn) => drawn,
         Err(diags) => {
             out.refuse(&input.name, &diags, &mut status);
@@ -578,9 +576,9 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
         }
     };
     let image = if svg {
-        picture.svg().map(String::into_bytes)
+        picture.svg_in(lang).map(String::into_bytes)
     } else {
-        picture.png(scale)
+        picture.png_in(scale, lang)
     };
     if write_image(out, image_path, image, &mut status) {
         let message = Message::new("cli.drawn")
@@ -591,20 +589,25 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
     status
 }
 
-/// From the bytes of a source file to its picture, with the model it shows.
+/// From the bytes of a source file to its picture, with the model it shows
+/// and the language its texts are in.
 /// The first stage that refuses stops the others, with all its refusals.
-fn picture(file: &[u8], name: &str) -> Result<(Cdm, Picture), Vec<Diagnostic>> {
+fn picture(file: &[u8], name: &str) -> Result<(Cdm, Picture, Option<Lang>), Vec<Diagnostic>> {
     let document = Document::parse(file)?;
     // `merise` is the only notation the format knows: any other is refused
     // by the reading (`SRC016`).
     document.require_notation().map_err(|diag| vec![diag])?;
-    let font = Font::embedded(Weight::Regular).map_err(|diag| vec![diag])?;
-    let cdm = read_cdm(&font, &document, file)?;
-    let drawing = cdm.lower(name, document.direction(), &Look::default())?;
+    let cdm = read_cdm(&document, file)?;
+    let drawing = cdm.lower_in(
+        name,
+        document.direction(),
+        document.lang(),
+        &Look::default(),
+    )?;
     let layout = foregram_layout::layout(&drawing.graph, &Options::default())?;
     debug_assert_eq!(layout.check(&drawing.graph), []);
     let picture = drawing.picture(&layout).map_err(|diag| vec![diag])?;
-    Ok((cdm, picture))
+    Ok((cdm, picture, document.lang()))
 }
 
 /// The name of a drawing, which titles it: that of its file, without the

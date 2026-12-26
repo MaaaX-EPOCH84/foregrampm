@@ -323,7 +323,7 @@ family was once a single letter; the numbers did not change:
 | `M` | `MCD` | conceptual data model import |
 | `R` | `REF` | reference engines |
 | `V` | `DRW` | rendering (drawing) |
-| — | `FNT` | embedded font, new with the text of diagrams |
+| — | `FNT` | embedded fonts, new with the text of diagrams |
 | — | `INT` | internal errors, new with the three-letter families |
 | — | `ENG` | layout engine, new with the first engine |
 
@@ -677,7 +677,7 @@ The conversion:
 
 Sizes are those of the lowering: the text measured with the embedded font,
 at the sizes and margins of the default look. A character the font does not
-draw is refused (`FNT001`), at the line that holds it.
+draw is refused (family `FNT`), at the line that holds it.
 
 ### Codes
 
@@ -1017,14 +1017,15 @@ every machine.
 
 **Text.** The library draws a scene as well as a layout (`Scene::svg`,
 `Scene::png`), and a scene may hold texts, class `text`, each on one line
-in the embedded font (see « Embedded font »): the start of its baseline,
+in the embedded fonts (see « Embedded fonts »): the start of its baseline,
 its size — the em — and its weight, in hundredths of a pixel like the rest.
 A text runs from that point to the right, and only so: to centre it, the
 caller measures it first, so that neither output depends on the viewer's
 measure. A text of size zero or less, or empty, is not drawn. Its
-characters are checked before anything is drawn: one the font does not
-draw is refused, `FNT001`, without a position, the scene having none to
-give.
+characters are checked before anything is drawn: one the fonts do not
+draw is refused, family `FNT`, without a position, the scene having none to
+give. A scene has no language either: the caller names it (`Scene::svg_in`,
+`Scene::png_in`) to draw Chinese, Japanese or Korean texts.
 
 - In the SVG, a text is a `<text>` holding its characters, escaped, which
   a search finds: `x`, `y` and `font-size` in pixels, `font-weight="700"`
@@ -1032,7 +1033,13 @@ give.
   were measured with. Each weight the texts use is embedded once, by an
   `@font-face` of family `"Lato"` whose source is the subset of that
   weight holding exactly the characters of its texts, as TrueType in base
-  64. The rule of the class sets the ink and falls back on `sans-serif`
+  64. The characters the CJK font draws add a second face to the weight,
+  OpenType, under the name of the font for the language, `"Noto Sans CJK
+  JP"` for instance, which comes second in the rule of the class: a viewer
+  that ignores embedded fonts then finds the installed one with the right
+  forms. With such a face the rule also turns off the spaces a viewer may
+  add between scripts or trim around the punctuation. A face without a
+  character is left out. The rule of the class sets the ink and falls back on `sans-serif`
   for a viewer that ignores an embedded font, kerning and ligatures off
   for such a fallback; the subset has no table for either. A scene with no
   drawn text carries neither font nor text rule: the SVG of a layout is
@@ -1040,7 +1047,8 @@ give.
 - In the PNG, a text is the outlines of its glyphs, filled in the ink by
   the same rasteriser, as one shape by the non-zero winding rule: each
   glyph set at its pen position, the advances summed as for its width,
-  each quadratic arc of TrueType cut into 16 straight steps, every point
+  each arc, quadratic in Lato and cubic in the CJK font, cut into 16
+  straight steps, every point
   rounded once, from font units, to the nearest hundredth. No hinting.
   The last glyph's ink therefore ends within the measured width, and a
   text cut in two at the width of its first part draws the same pixels.
@@ -1076,31 +1084,43 @@ The first such look is that of the Merise notation, in
 | DRW002 | Image larger than 50,000,000 pixels |
 | DRW003 | PNG encoder failure |
 
-## Embedded font
+## Embedded fonts
 
-The text of a diagram is measured and drawn with a font compiled
-into `foregram-render`: **Lato 2.015**, Regular and Bold, as released at
-`https://www.latofonts.com/files/Lato2OFL.zip` (version string `Version
-2.015; 2015-08-06`). The two files lie unmodified under
-`crates/foregram-render/fonts/`, with their licence, `OFL.txt`, and
+The text of a diagram is measured and drawn with fonts compiled
+into `foregram-render`, Regular and Bold:
+
+- **Lato 2.015**, as released at
+  `https://www.latofonts.com/files/Lato2OFL.zip` (version string `Version
+  2.015; 2015-08-06`), draws every character it has;
+- **Noto Sans CJK 2.004**, as released under the tag `Sans2.004` of
+  `https://github.com/notofonts/noto-cjk` (`Sans/OTC/`), draws the
+  Chinese, Japanese and Korean characters, and the signs, that Lato does
+  not have. It is 40 MB, behind the Cargo feature `cjk` of
+  `foregram-render`, which the `foregram` command turns on.
+
+The files lie unmodified under
+`crates/foregram-render/fonts/`, with their licences and
 their fingerprints, `SHA256SUMS`, which `scripts/check.sh` verifies:
 
 ```
 bf1b8130069b44b9148eeece35e5423bedac49777ba746615b826b8276574a7b  Lato-Bold.ttf
 6f6940be0835c3ddec9199e5fc42be4cbc61ebcfd58c623fdf719366253f1780  Lato-Regular.ttf
+faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb  NotoSansCJK-Bold.ttc
+b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a  NotoSansCJK-Regular.ttc
+6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  OFL-NotoSansCJK.txt
 bac163b7ef3044511d80804165ff7ca3df6677da83ed32f21fa6c17041d6fa28  OFL.txt
 ```
 
 No font of the machine is ever read: the same text gives the same widths
 everywhere.
 
-**Licence.** Lato is under the SIL Open Font License 1.1, with the
+**Licence.** Both are under the SIL Open Font License 1.1, Lato with the
 Reserved Font Name "Lato". The fonts are bundled with the software as the
 licence allows. A drawing embeds a subset of a font inside the file
 itself; the licence's FAQ (1.11, 1.12) calls that embedding, to which the
 rules on modified versions do not apply.
 
-**Reading.** The reader is written here and reads only `head`, `hhea`,
+**Reading Lato.** The reader is written here and reads only `head`, `hhea`,
 `maxp`, `hmtx`, `loca`, `glyf` and the Windows Unicode `cmap` (platform
 3, encoding 1, format 4), every glyph checked once as the font is read,
 its outline included: the components of a composite glyph are placed by
@@ -1109,8 +1129,30 @@ single scale, a full matrix and a transformed offset, which Lato never
 uses, are not read. A font that does not read is a fault of the build,
 `INT004`.
 
+**Reading the CJK font.** Each file is a collection of faces that share
+their glyphs: a language is a face, hence a character map of its own. The
+outlines are in the Compact Font Format, charstrings of lines and cubic
+arcs that share subroutines; their coordinates, some of them fractions,
+are kept exact in 65536ths of a unit. The operators the font never uses,
+arithmetic and flex, are not read. The structure of a face is checked when
+it is read, and its 65,535 outlines by a test of the crate, not at each
+run.
+
+**Language.** One code point has several forms: of the 20,976 ideographs of
+the main block, 12,016 are not drawn alike in Japanese, Korean and both
+kinds of Chinese, nor are some marks of punctuation, `、` or `，`. No form
+is a default. As soon as a text takes a character from the CJK font — kana
+and hangul too, which are alike in all —, the language must be given,
+`ja`, `zh-Hans`, `zh-Hant` or `ko`: a source file declares it by
+[`@lang`](source-format.md#header). Otherwise the character is refused,
+`FNT002`. The forms of Hong Kong, a fifth face of the font, are not
+offered. A character that Lato has comes from Lato whatever the language:
+the quotation marks, the dash `—` or the middle dot of a Chinese text are
+as wide as Latin ones.
+
 **Width.** The width of a text on one line is the sum of the advances of
-its glyphs, in font units (2000 to the em), multiplied by the size and
+its glyphs, in units of Lato (2000 to the em; one of the CJK font, 1000 to
+the em, counts for two), multiplied by the size and
 divided by 2000, rounded once, to the nearest, a half up, in hundredths of
 a pixel: `MEMBRE` at 13 px (`1300`) is 8570 units, `5571`. One
 character is one glyph: no kerning, no ligature, no mark placed by the
@@ -1119,18 +1161,26 @@ baseline are those of `hhea`, 1974 and 426 units; a few glyphs go past
 them, such as a capital with two stacked marks (`Ǻ`, near 2115 units).
 `Font::ink_ascent` and `Font::ink_descent` give how far the ink of the
 characters drawn can go: 2126 units above the baseline and 515 below in
-the regular, 2156 and 540 in the bold. A box sized from the ascent and
+the regular, 2156 and 540 in the bold. The CJK font changes neither the
+ascent nor the descent, which its ideographs keep to: a line has one height
+whatever it holds. Its tallest signs go further, 2646 units above and 1098
+below in the regular, 2662 and 1102 in the bold. A box sized from the ascent and
 the descent keeps a margin of the difference at least.
 
-**Coverage.** A character is drawn when Lato maps it, which leaves out
-everything past U+FFFF, and when it is neither a control character —
+**Coverage.** A character is drawn when a font maps it and when it is neither a control character —
 Lato maps U+0000 — nor a combining mark, general category `Mn` or `Me`,
 which only the layout tables could place over its letter: the
 precomposed letter is written instead, `é` rather than `e` followed by
-U+0301. Both weights draw the same 2027 characters. Every other character
+U+0301. The voiced sound marks of kana and the conjoining letters of
+hangul (U+1100 to U+11FF and their extensions) are refused likewise, `が`
+and `한` being written as one character. Both weights draw the same
+characters: 2027 from Lato, 43,855 more from the CJK font. Every other character
 of a text to be drawn is refused, `FNT001`, at the line and column where
 it stands in the source file — in a string, after the escapes before it,
-counted as written. CJK ideographs and emoji are left to a later stage.
+counted as written. Emoji are left to a later stage. A build without the
+CJK font refuses the characters of the CJK blocks with `FNT003`, whether a
+language is given or not. In a file, `FNT002` and `FNT003` are reported at
+the first character only.
 
 **Subset.** A drawing embeds only the glyphs it uses: `.notdef` first,
 then the glyphs of its characters and the components of composite
@@ -1143,11 +1193,19 @@ left out. Tables come sorted by tag, each on a four-byte boundary, with
 their checksums and the checksum adjustment of `head`: the same
 characters give the same bytes, whatever their order in the text.
 
+The subset of the CJK font is made alike, in OpenType: `CFF ` in place of
+`glyf` and `loca`, no `vhea`, `vmtx` or `VORG`, and in `cmap` a second
+table, format 12, when a character is past U+FFFF. Its outlines are
+rewritten without subroutines or hints, one operator for a line or an arc,
+every coordinate as released: no curve is converted.
+
 ### Codes
 
 | Code | Refusal |
 |---|---|
-| FNT001 | Character of a text to be drawn that the embedded font does not draw: not mapped, a control character, or a combining mark |
+| FNT001 | Character of a text to be drawn that the embedded fonts do not draw: not mapped, a control character, or a combining mark |
+| FNT002 | Character that the CJK font draws, in a text whose language is not given |
+| FNT003 | Character of the CJK blocks, in a build without the CJK font |
 
 ## Internal errors
 
@@ -1163,7 +1221,7 @@ Two such invariants are watched. A layout taken as checked that was not:
 `Metrics::measure`, `Scene::build`, `svg` and `png` take a layout that
 passed `Layout::check`, and refuse one that leaves something unplaced.
 The command line always checks first, so these never come out of it
-unless the check itself is at fault. And the embedded font, compiled in,
+unless the check itself is at fault. And an embedded font, compiled in,
 which reads or is a broken build.
 
 ### Codes
@@ -1173,7 +1231,7 @@ which reads or is a broken build.
 | INT001 | A node has no place in a layout taken as checked |
 | INT002 | A port has no place in a layout taken as checked |
 | INT003 | An edge has no route in a layout taken as checked |
-| INT004 | The embedded font cannot be read |
+| INT004 | An embedded font cannot be read |
 
 ## Board and report
 

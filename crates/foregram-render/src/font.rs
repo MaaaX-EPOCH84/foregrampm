@@ -1,4 +1,4 @@
-// ForegramPM — the embedded font: Lato 2.015, read and subset here.
+// ForegramPM — the embedded fonts: Lato 2.015, read and subset here, completed by the CJK font.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -10,10 +10,17 @@
 //! One character is one glyph: no ligature, no kerning, no mark placed by
 //! the font's layout tables. A combining mark is therefore refused, like a
 //! character the font does not map.
+//!
+//! A drawing that declares a language takes from the CJK font of `cjk.rs`
+//! the characters Lato does not have, and those only.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foregram_graph::{Diagnostic, Message, Pos};
+use foregram_graph::{Diagnostic, Lang, Message, Pos};
+
+#[cfg(feature = "png")]
+use crate::cff::Path;
+use crate::cjk::{self, Face, Missing};
 
 const REGULAR: &[u8] = include_bytes!("../fonts/Lato-Regular.ttf");
 const BOLD: &[u8] = include_bytes!("../fonts/Lato-Bold.ttf");
@@ -31,12 +38,12 @@ const COMBINING: &[(u32, u32)] = &[
     (0xFE20, 0xFE23),
 ];
 
-/// The two weights of the embedded font.
+/// The two weights of the embedded fonts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
-    /// Lato Regular.
+    /// Regular.
     Regular,
-    /// Lato Bold.
+    /// Bold.
     Bold,
 }
 
@@ -53,41 +60,69 @@ impl Weight {
     }
 }
 
-/// A character of a text that the embedded font does not draw: one it does
-/// not map, a control character, or a combining mark.
+/// A character of a text that the embedded fonts do not draw: one they do
+/// not map, a control character, a combining mark, or a character of the CJK
+/// font without a language to pick its form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uncovered {
     /// Its rank in the text, in characters, counted from 0.
     pub index: usize,
     /// The character.
     pub char: char,
-    /// Whether it is a combining mark that the font maps but cannot place.
+    /// Whether it is a combining mark, or a conjoining letter of hangul,
+    /// that a font maps but cannot place.
     pub combining: bool,
 }
 
 impl Uncovered {
-    /// The refusal, `FNT001`, at the position of the character in the
-    /// caller's file.
+    /// The refusal, at the position of the character in the caller's file:
+    /// `FNT002` when only a language is missing to draw it, `FNT003` when
+    /// it takes the CJK font and the build does not hold it, `FNT001`
+    /// otherwise.
     pub fn diagnostic(self, pos: Pos) -> Diagnostic {
-        let key = if self.combining {
-            "FNT001.combining"
+        let message = if self.combining {
+            Message::new("FNT001.combining")
         } else {
-            "FNT001"
+            match cjk::missing(self.char) {
+                Missing::Language => {
+                    let langs = Lang::ALL.map(|lang| format!("`{}`", lang.as_str()));
+                    Message::new("FNT002").text("langs", langs.join(", "))
+                }
+                Missing::Font => Message::new("FNT003"),
+                Missing::Nothing => Message::new("FNT001"),
+            }
         };
         let code = format!("U+{:04X}", u32::from(self.char));
-        Diagnostic::new(pos, Message::new(key).text("char", code))
+        Diagnostic::new(pos, message.text("char", code))
     }
 }
 
 /// A byte range of a table in the font file.
 #[derive(Clone, Copy, Debug)]
-struct Table {
-    start: usize,
-    end: usize,
+pub(crate) struct Table {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
-/// A weight of the embedded font, read: its metrics, its character map, and
-/// what the subset writer copies.
+/// A glyph of one of the two fonts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Glyph {
+    Lato(u16),
+    Cjk(u16),
+}
+
+/// The outline of a glyph, in units of the font it comes from.
+#[cfg(feature = "png")]
+pub(crate) enum Outline {
+    /// Quadratic contours, as TrueType draws them.
+    Quadratic(Vec<Contour>),
+    /// Lines and cubic arcs, and the units of the em of their font.
+    Cubic(Path, i64),
+}
+
+/// A weight of the embedded fonts, read: Lato, its metrics, its character
+/// map and what the subset writer copies; and the CJK font behind it, when
+/// a language picks its forms.
 #[derive(Clone, Debug)]
 pub struct Font {
     data: &'static [u8],
@@ -111,32 +146,50 @@ pub struct Font {
     os2: Table,
     name: Table,
     post: Table,
+    /// The CJK font, for the characters Lato does not have.
+    cjk: Option<Face>,
+}
+
+/// The fault of a font compiled in that does not read, named by its file.
+fn unreadable(file: &str, table: &str) -> Diagnostic {
+    let message = Message::new("INT004")
+        .text("font", file)
+        .text("table", table);
+    Diagnostic::new(Pos::NONE, message)
 }
 
 impl Font {
-    /// The weight of the embedded font, read. Each glyph is checked as it is
-    /// read, so that measuring and subsetting cannot meet a broken one. A
-    /// font that does not read is a fault of the build: `INT004`.
+    /// The weight of the embedded font, read: Lato alone. Each glyph is
+    /// checked as it is read, so that measuring and subsetting cannot meet a
+    /// broken one. A font that does not read is a fault of the build:
+    /// `INT004`.
     pub fn embedded(weight: Weight) -> Result<Font, Diagnostic> {
         let (file, data) = weight.file();
         Font::open(file, data)
     }
 
+    /// The weight of the embedded fonts for a drawing in a language: Lato,
+    /// and the CJK font, in the forms of that language, for the characters
+    /// Lato does not have. Without a language, or in a build without the
+    /// Cargo feature `cjk`, it is Lato alone, as [`Font::embedded`] gives
+    /// it. Vertical metrics stay those of Lato.
+    pub fn embedded_in(weight: Weight, lang: Option<Lang>) -> Result<Font, Diagnostic> {
+        let mut font = Font::embedded(weight)?;
+        if let Some(lang) = lang {
+            font.cjk = Face::embedded(weight, lang, font.units_per_em)
+                .map_err(|(file, table)| unreadable(file, table))?;
+        }
+        Ok(font)
+    }
+
     /// Reads a font compiled in, named by its file for the fault.
     fn open(file: &str, data: &'static [u8]) -> Result<Font, Diagnostic> {
-        Font::read(data).map_err(|table| {
-            Diagnostic::new(
-                Pos::NONE,
-                Message::new("INT004")
-                    .text("font", file)
-                    .text("table", table),
-            )
-        })
+        Font::read(data).map_err(|table| unreadable(file, table))
     }
 
     /// Reads a TrueType file; on failure, the name of the table at fault.
     fn read(data: &'static [u8]) -> Result<Font, &'static str> {
-        let tables = directory(data).ok_or("sfnt")?;
+        let tables = directory(data, 0, &[0, 1, 0, 0]).ok_or("sfnt")?;
         let table = |tag: &'static str| tables.get(tag).copied().ok_or(tag);
         let head = table("head")?;
         let hhea = table("hhea")?;
@@ -189,6 +242,7 @@ impl Font {
             os2,
             name,
             post,
+            cjk: None,
         };
         // The lowest and the highest point of each glyph that has points.
         let mut heights: Vec<Option<(i64, i64)>> = Vec::with_capacity(glyphs);
@@ -225,17 +279,48 @@ impl Font {
     /// character the font does not draw. The pen moves by the advances
     /// alone, as [`Font::width`] sums them.
     #[cfg(feature = "png")]
-    pub(crate) fn pens(&self, text: &str) -> Result<Vec<(i64, u16)>, Uncovered> {
+    pub(crate) fn pens(&self, text: &str) -> Result<Vec<(i64, Glyph)>, Uncovered> {
         let mut pen: i64 = 0;
         let mut out = Vec::new();
         for (_, glyph) in self.glyphs(text)? {
             out.push((pen, glyph));
-            // fallback: every glyph of the map has metrics, checked when the font was read
-            let advance = self.metrics.get(usize::from(glyph)).map_or(0, |m| m.0);
             // fallback: a sum past i64 would need a text of 10^14 characters
-            pen = pen.saturating_add(i64::from(advance));
+            pen = pen.saturating_add(self.advance(glyph));
         }
         Ok(out)
+    }
+
+    /// The outline of a glyph of either font.
+    #[cfg(feature = "png")]
+    pub(crate) fn drawn(&self, glyph: Glyph) -> Outline {
+        match (glyph, &self.cjk) {
+            (Glyph::Cjk(glyph), Some(face)) => {
+                Outline::Cubic(face.path(glyph), face.units_per_em())
+            }
+            (Glyph::Lato(glyph) | Glyph::Cjk(glyph), _) => {
+                // fallback: every glyph was checked when the font was read
+                Outline::Quadratic(self.contours(glyph, 0).unwrap_or_default())
+            }
+        }
+    }
+
+    /// The advance of a glyph, in units of Lato, whichever its font.
+    fn advance(&self, glyph: Glyph) -> i64 {
+        match (glyph, &self.cjk) {
+            (Glyph::Cjk(glyph), Some(face)) => {
+                self.units_per_em / face.units_per_em() * face.advance(glyph)
+            }
+            (Glyph::Lato(glyph) | Glyph::Cjk(glyph), _) => {
+                // fallback: every glyph of the map has metrics, checked when the font was read
+                let advance = self.metrics.get(usize::from(glyph)).map_or(0, |m| m.0);
+                i64::from(advance)
+            }
+        }
+    }
+
+    /// The language of the CJK font behind Lato, if there is one.
+    pub(crate) fn lang(&self) -> Option<Lang> {
+        self.cjk.as_ref().map(|face| face.lang)
     }
 
     /// The contours of a glyph, in font units with y pointing up, each a
@@ -307,10 +392,24 @@ impl Font {
         }
     }
 
-    /// The glyph of a character, if the font draws it alone.
+    /// The glyph of a character in the font that draws it, Lato first; or
+    /// whether it is refused as a combining mark.
+    fn pick(&self, c: char) -> Result<Glyph, bool> {
+        match self.glyph(c) {
+            Ok(glyph) => Ok(Glyph::Lato(glyph)),
+            Err(true) => Err(true),
+            Err(false) if c.is_control() => Err(false),
+            Err(false) => {
+                let glyph = self.cjk.as_ref().and_then(|face| face.glyph(c));
+                glyph.map(Glyph::Cjk).ok_or(false)
+            }
+        }
+    }
+
+    /// The glyph of a character in Lato, if it draws it alone.
     fn glyph(&self, c: char) -> Result<u16, bool> {
         let code = u32::from(c);
-        if COMBINING.iter().any(|&(a, b)| (a..=b).contains(&code)) {
+        if COMBINING.iter().any(|&(a, b)| (a..=b).contains(&code)) || cjk::combining(c) {
             return Err(true);
         }
         if c.is_control() {
@@ -324,17 +423,15 @@ impl Font {
     }
 
     /// The glyphs of a text, or its first character the font does not draw.
-    fn glyphs(&self, text: &str) -> Result<Vec<(char, u16)>, Uncovered> {
+    fn glyphs(&self, text: &str) -> Result<Vec<(char, Glyph)>, Uncovered> {
         text.chars()
             .enumerate()
             .map(|(index, c)| {
-                self.glyph(c)
-                    .map(|g| (c, g))
-                    .map_err(|combining| Uncovered {
-                        index,
-                        char: c,
-                        combining,
-                    })
+                self.pick(c).map(|g| (c, g)).map_err(|combining| Uncovered {
+                    index,
+                    char: c,
+                    combining,
+                })
             })
             .collect()
     }
@@ -344,7 +441,7 @@ impl Font {
         text.chars()
             .enumerate()
             .filter_map(|(index, c)| {
-                self.glyph(c).err().map(|combining| Uncovered {
+                self.pick(c).err().map(|combining| Uncovered {
                     index,
                     char: c,
                     combining,
@@ -360,10 +457,8 @@ impl Font {
     pub fn width(&self, text: &str, size: i64) -> Result<i64, Uncovered> {
         let mut units: i64 = 0;
         for (_, glyph) in self.glyphs(text)? {
-            // fallback: every glyph of the map has metrics, checked when the font was read
-            let advance = self.metrics.get(usize::from(glyph)).map_or(0, |m| m.0);
             // fallback: a sum past i64 would need a text of 10^14 characters
-            units = units.saturating_add(i64::from(advance));
+            units = units.saturating_add(self.advance(glyph));
         }
         Ok(self.scale(units, size))
     }
@@ -387,14 +482,23 @@ impl Font {
     /// above the ascent of `hhea`. A box sized from the ascent needs a
     /// margin of the difference at least.
     pub fn ink_ascent(&self, size: i64) -> i64 {
-        self.scale(self.ink_top, size)
+        self.scale(self.ink_top.max(self.cjk_ink().0), size)
     }
 
     /// How low the ink of a text can go below the baseline at `size`, in
     /// hundredths of a pixel, a positive number: the lowest point of the
     /// outlines of the characters the font draws, control points included.
     pub fn ink_descent(&self, size: i64) -> i64 {
-        self.scale(-self.ink_bottom, size)
+        self.scale(-self.ink_bottom.min(self.cjk_ink().1), size)
+    }
+
+    /// The highest and the lowest point of the CJK font, in units of Lato.
+    fn cjk_ink(&self) -> (i64, i64) {
+        self.cjk.as_ref().map_or((0, 0), |face| {
+            let (top, bottom) = face.ink();
+            let scale = self.units_per_em / face.units_per_em();
+            (scale * top, scale * bottom)
+        })
     }
 
     /// `units × size / units_per_em`, rounded to the nearest, a half up.
@@ -415,12 +519,10 @@ impl Font {
     /// glyphs used, components of composite glyphs included, in the order
     /// of the original font. Hinting and layout tables are dropped; the
     /// copyright, the licence and the names are kept. Refuses the first
-    /// character the font does not draw.
+    /// character the fonts do not draw. The characters the CJK font draws
+    /// are left to [`Font::cjk_subset`].
     pub fn subset(&self, text: &str) -> Result<Vec<u8>, Uncovered> {
-        let mut map: BTreeMap<char, u16> = BTreeMap::new();
-        for (c, glyph) in self.glyphs(text)? {
-            map.insert(c, glyph);
-        }
+        let (map, _) = self.split(text)?;
         let mut keep: BTreeSet<u16> = map.values().copied().collect();
         keep.insert(0);
         let mut todo: Vec<u16> = keep.iter().copied().collect();
@@ -499,10 +601,40 @@ impl Font {
             (b"hmtx", hmtx),
             (b"loca", loca),
             (b"maxp", maxp),
-            (b"name", self.names()),
+            (b"name", names(self.bytes(self.name))),
             (b"post", post),
         ];
-        Ok(write_font(&tables))
+        Ok(write_font(&[0, 1, 0, 0], &tables))
+    }
+
+    /// An OpenType font holding the glyphs of the characters of `text` that
+    /// the CJK font draws, to embed beside [`Font::subset`]; `None` when
+    /// there is none. Its outlines are those of the release, exactly,
+    /// without their hints; the layout tables are dropped, the copyright,
+    /// the licence and the names kept. Refuses the first character the
+    /// fonts do not draw.
+    pub fn cjk_subset(&self, text: &str) -> Result<Option<Vec<u8>>, Uncovered> {
+        let (_, map) = self.split(text)?;
+        let face = self.cjk.as_ref().filter(|_| !map.is_empty());
+        Ok(face.map(|face| face.subset(&map)))
+    }
+
+    /// The characters of a text with their glyphs, those of Lato and those
+    /// of the CJK font apart.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn split(
+        &self,
+        text: &str,
+    ) -> Result<(BTreeMap<char, u16>, BTreeMap<char, u16>), Uncovered> {
+        let mut lato = BTreeMap::new();
+        let mut cjk = BTreeMap::new();
+        for (c, glyph) in self.glyphs(text)? {
+            match glyph {
+                Glyph::Lato(glyph) => lato.insert(c, glyph),
+                Glyph::Cjk(glyph) => cjk.insert(c, glyph),
+            };
+        }
+        Ok((lato, cjk))
     }
 
     fn bytes(&self, table: Table) -> &'static [u8] {
@@ -588,50 +720,49 @@ impl Font {
             }
         }
     }
+}
 
-    /// The `name` table of a subset: the records of the copyright, the
-    /// names, the version, the trademark and the licence, in their order.
-    fn names(&self) -> Vec<u8> {
-        const KEPT: [u16; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 13, 14];
-        let table = self.bytes(self.name);
-        // fallback: a name table too short to read gives no record
-        let count = usize::from(u16_at(table, 2).unwrap_or(0));
-        let strings = usize::from(u16_at(table, 4).unwrap_or(0));
-        let mut records = Vec::new();
-        for i in 0..count {
-            let at = 6 + 12 * i;
-            // fallback: a record cut short ends the table
-            let (Some(record), Some(id), Some(length), Some(offset)) = (
-                table.get(at..at + 8),
-                u16_at(table, at + 6),
-                u16_at(table, at + 8),
-                u16_at(table, at + 10),
-            ) else {
-                break;
-            };
-            let start = strings + usize::from(offset);
-            // fallback: a string outside the table is left out
-            let Some(text) = table.get(start..start + usize::from(length)) else {
-                continue;
-            };
-            if KEPT.contains(&id) {
-                records.push((record, text));
-            }
+/// The `name` table of a subset: the records of the copyright, the
+/// names, the version, the trademark and the licence, in their order.
+pub(crate) fn names(table: &[u8]) -> Vec<u8> {
+    const KEPT: [u16; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 13, 14];
+    // fallback: a name table too short to read gives no record
+    let count = usize::from(u16_at(table, 2).unwrap_or(0));
+    let strings = usize::from(u16_at(table, 4).unwrap_or(0));
+    let mut records = Vec::new();
+    for i in 0..count {
+        let at = 6 + 12 * i;
+        // fallback: a record cut short ends the table
+        let (Some(record), Some(id), Some(length), Some(offset)) = (
+            table.get(at..at + 8),
+            u16_at(table, at + 6),
+            u16_at(table, at + 8),
+            u16_at(table, at + 10),
+        ) else {
+            break;
+        };
+        let start = strings + usize::from(offset);
+        // fallback: a string outside the table is left out
+        let Some(text) = table.get(start..start + usize::from(length)) else {
+            continue;
+        };
+        if KEPT.contains(&id) {
+            records.push((record, text));
         }
-        let mut out = Vec::new();
-        out.extend([0, 0]);
-        out.extend(u16_bytes(records.len()));
-        out.extend(u16_bytes(6 + 12 * records.len()));
-        let mut text: Vec<u8> = Vec::new();
-        for (record, string) in &records {
-            out.extend(*record);
-            out.extend(u16_bytes(string.len()));
-            out.extend(u16_bytes(text.len()));
-            text.extend(*string);
-        }
-        out.extend(text);
-        out
     }
+    let mut out = Vec::new();
+    out.extend([0, 0]);
+    out.extend(u16_bytes(records.len()));
+    out.extend(u16_bytes(6 + 12 * records.len()));
+    let mut text: Vec<u8> = Vec::new();
+    for (record, string) in &records {
+        out.extend(*record);
+        out.extend(u16_bytes(string.len()));
+        out.extend(u16_bytes(text.len()));
+        text.extend(*string);
+    }
+    out.extend(text);
+    out
 }
 
 /// A contour of a glyph: points in font units, y up, on or off the curve.
@@ -792,30 +923,36 @@ fn index(value: u32) -> Option<usize> {
     usize::try_from(value).ok()
 }
 
-fn u16_at(data: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(data: &[u8], at: usize) -> Option<u16> {
     let bytes = data.get(at..at + 2)?;
     Some(u16::from_be_bytes([*bytes.first()?, *bytes.get(1)?]))
 }
 
-fn i16_at(data: &[u8], at: usize) -> Option<i16> {
+pub(crate) fn i16_at(data: &[u8], at: usize) -> Option<i16> {
     u16_at(data, at).map(|v| i16::from_be_bytes(v.to_be_bytes()))
 }
 
-fn u32_at(data: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     let high = u16_at(data, at)?;
     let low = u16_at(data, at + 2)?;
     Some(u32::from(high) << 16 | u32::from(low))
 }
 
-/// The tables of a TrueType file, by tag, each range inside the file.
-fn directory(data: &[u8]) -> Option<BTreeMap<&'static str, Table>> {
-    if u32_at(data, 0)? != 0x0001_0000 {
+/// The tables of the font whose directory starts at `at`, by tag, each
+/// range inside the file; `kind` is the tag of its outlines, which opens it.
+pub(crate) fn directory(
+    data: &[u8],
+    at: usize,
+    kind: &[u8; 4],
+) -> Option<BTreeMap<&'static str, Table>> {
+    if data.get(at..at + 4)? != kind {
         return None;
     }
-    let count = usize::from(u16_at(data, 4)?);
+    let count = usize::from(u16_at(data, at + 4)?);
+    let records = at + 12;
     let mut tables = BTreeMap::new();
     for i in 0..count {
-        let at = 12 + 16 * i;
+        let at = records + 16 * i;
         let tag = data.get(at..at + 4)?;
         let start = index(u32_at(data, at + 8)?)?;
         let length = index(u32_at(data, at + 12)?)?;
@@ -823,7 +960,7 @@ fn directory(data: &[u8]) -> Option<BTreeMap<&'static str, Table>> {
         let end = start.checked_add(length)?;
         data.get(start..end)?;
         let known = [
-            "OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name", "post",
+            "CFF ", "OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name", "post",
         ];
         if let Some(name) = known.iter().find(|n| n.as_bytes() == tag) {
             tables.insert(*name, Table { start, end });
@@ -832,7 +969,12 @@ fn directory(data: &[u8]) -> Option<BTreeMap<&'static str, Table>> {
     Some(tables)
 }
 
-fn read_hmtx(data: &[u8], hmtx: Table, glyphs: usize, long: usize) -> Option<Vec<(u16, i16)>> {
+pub(crate) fn read_hmtx(
+    data: &[u8],
+    hmtx: Table,
+    glyphs: usize,
+    long: usize,
+) -> Option<Vec<(u16, i16)>> {
     if long == 0 || long > glyphs {
         return None;
     }
@@ -935,12 +1077,14 @@ fn read_cmap(data: &[u8], cmap: Table, glyphs: usize) -> Option<Vec<(char, u16)>
     Some(map)
 }
 
-/// A `cmap` with one Windows Unicode subtable in format 4: a segment per
-/// run of consecutive characters on consecutive glyphs.
-fn write_cmap(chars: &[(char, u16)]) -> Vec<u8> {
+/// A `cmap` with a Windows Unicode subtable in format 4: a segment per
+/// run of consecutive characters on consecutive glyphs. Characters past
+/// U+FFFF, which it cannot hold, add a second one in format 12, with all of
+/// them.
+pub(crate) fn write_cmap(chars: &[(char, u16)]) -> Vec<u8> {
     let mut segments: Vec<(u16, u16, u16)> = Vec::new();
     for &(c, glyph) in chars {
-        // fallback: Lato maps the basic multilingual plane only, so a character it draws fits 16 bits
+        // fallback: a character past 16 bits is left to the second subtable
         let Ok(code) = u16::try_from(u32::from(c)) else {
             continue;
         };
@@ -978,19 +1122,46 @@ fn write_cmap(chars: &[(char, u16)]) -> Vec<u8> {
         sub.extend([0, 0]);
     }
     let mut out = Vec::new();
-    out.extend([0, 0, 0, 1, 0, 3, 0, 1]);
-    out.extend(u32_bytes(12));
+    if chars.iter().all(|&(c, _)| u32::from(c) <= 0xFFFF) {
+        out.extend([0, 0, 0, 1, 0, 3, 0, 1]);
+        out.extend(u32_bytes(12));
+        out.extend(sub);
+        return out;
+    }
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for &(c, glyph) in chars {
+        let (code, glyph) = (u32::from(c), u32::from(glyph));
+        match runs.last_mut() {
+            Some((first, last, start)) if *last + 1 == code && *start + code - *first == glyph => {
+                *last = code;
+            }
+            _ => runs.push((code, code, glyph)),
+        }
+    }
+    out.extend([0, 0, 0, 2, 0, 3, 0, 1]);
+    out.extend(u32_bytes(20));
+    out.extend([0, 3, 0, 10]);
+    out.extend(u32_bytes(20 + sub.len()));
     out.extend(sub);
+    out.extend([0, 12, 0, 0]);
+    out.extend(u32_bytes(16 + 12 * runs.len()));
+    out.extend([0; 4]);
+    out.extend(u32_bytes(runs.len()));
+    for (first, last, glyph) in runs {
+        out.extend(first.to_be_bytes());
+        out.extend(last.to_be_bytes());
+        out.extend(glyph.to_be_bytes());
+    }
     out
 }
 
-/// A TrueType file from its tables, given sorted by tag: the directory,
-/// then each table aligned on four bytes, and the checksum adjustment of
-/// `head`.
-fn write_font(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+/// A font file from its tables, given sorted by tag: the tag of its
+/// outlines, the directory, then each table aligned on four bytes, and the
+/// checksum adjustment of `head`.
+pub(crate) fn write_font(kind: &[u8; 4], tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let (range, selector) = search(tables.len(), 16);
     let mut out = Vec::new();
-    out.extend(0x0001_0000u32.to_be_bytes());
+    out.extend(kind);
     out.extend(u16_bytes(tables.len()));
     out.extend(u16_bytes(range));
     out.extend(u16_bytes(selector));
@@ -1047,14 +1218,14 @@ fn search(count: usize, size: usize) -> (usize, usize) {
 }
 
 /// Overwrites bytes at an offset; nothing past the end.
-fn put(data: &mut [u8], at: usize, bytes: &[u8]) {
+pub(crate) fn put(data: &mut [u8], at: usize, bytes: &[u8]) {
     for (d, b) in data.iter_mut().skip(at).zip(bytes) {
         *d = *b;
     }
 }
 
 /// A count written on 16 bits; the tables of a subset stay far below.
-fn u16_bytes(n: usize) -> [u8; 2] {
+pub(crate) fn u16_bytes(n: usize) -> [u8; 2] {
     // fallback: a subset of a 16-bit font has fewer than 65536 glyphs and tables far below 64 KiB where 16 bits are asked
     u16::try_from(n).unwrap_or(u16::MAX).to_be_bytes()
 }
@@ -1301,5 +1472,15 @@ mod tests {
             11,
         );
         assert_eq!(read, Some(vec![('A', 5), ('B', 6), ('C', 9), ('E', 10)]));
+        // A character past 16 bits adds a map of them all, in runs.
+        let cmap = write_cmap(&[('A', 5), ('B', 6), ('\u{20000}', 7), ('\u{20001}', 8)]);
+        assert_eq!(u16_at(&cmap, 2), Some(2));
+        let full = u32_at(&cmap, 16).unwrap() as usize;
+        assert_eq!(u16_at(&cmap, full), Some(12));
+        let words: Vec<u32> = (0..9)
+            .map(|i| u32_at(&cmap, full + 4 + 4 * i).unwrap())
+            .collect();
+        assert_eq!(words, [40, 0, 2, 0x41, 0x42, 5, 0x20000, 0x20001, 7]);
+        assert_eq!(cmap.len(), full + 40);
     }
 }

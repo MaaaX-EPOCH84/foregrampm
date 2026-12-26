@@ -161,8 +161,10 @@ DRW002 = image of {width} × {height} pixels exceeds {max} pixels
 DRW003 = PNG encoding failed: {error}
 
 # Embedded font: a text the drawing would show
-FNT001 = character {char} is not in the embedded font, Lato 2.015
+FNT001 = character {char} is not in the embedded fonts
 FNT001.combining = combining mark {char} cannot be placed without shaping: write the precomposed character
+FNT002 = character {char} takes the CJK font, whose forms depend on the language: `@lang` declares one of {langs}
+FNT003 = character {char} takes the CJK font, which this build does not hold (Cargo feature `cjk`)
 
 # Internal errors: an invariant of the product broke, the file may be right
 INT001 = internal error, please report it: node "{id}" has no place in a layout taken as checked
@@ -196,6 +198,9 @@ SRC017 = unknown direction `{name}`: the directions are {directions}
 SRC017.none = `@direction` names no direction: the directions are {directions}
 SRC017.many = `@direction` names one direction, not {n}: the directions are {directions}
 SRC018 = no `@notation`: a file to draw declares one, and the notations are {notations}
+SRC019 = unknown language `{name}`: the languages are {langs}
+SRC019.none = `@lang` names no language: the languages are {langs}
+SRC019.many = `@lang` names one language, not {n}: the languages are {langs}
 
 # Merise notation: the conceptual data model
 MER001 = kind `{kind}`: a Merise element is an `entity` or an `association`

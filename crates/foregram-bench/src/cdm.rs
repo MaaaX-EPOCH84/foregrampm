@@ -8,7 +8,7 @@
 //! the product lays out, each box sized from its text.
 //!
 //! No refusal of its own: those of the source format (`SRC`), of the
-//! notation (`MER`), of the embedded font (`FNT`) and of the exchange
+//! notation (`MER`), of the embedded fonts (`FNT`) and of the exchange
 //! format.
 
 use foregram_graph::{Diagnostic, Graph};
@@ -24,6 +24,11 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Graph, Vec<Diagnostic>> {
     // by the reading.
     document.require_notation().map_err(|diag| vec![diag])?;
     let cdm = Cdm::read(&document)?;
-    let drawing = cdm.lower(name, document.direction(), &Look::default())?;
+    let drawing = cdm.lower_in(
+        name,
+        document.direction(),
+        document.lang(),
+        &Look::default(),
+    )?;
     Ok(drawing.graph)
 }

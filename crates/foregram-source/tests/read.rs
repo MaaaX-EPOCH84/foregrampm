@@ -5,7 +5,7 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use foregram_graph::{Catalog, Diagnostic, Direction};
+use foregram_graph::{Catalog, Diagnostic, Direction, Lang};
 use foregram_source::{Content, Document, Element, Item, NESTING_MAX, NOTATIONS, Value};
 
 fn read(text: &str) -> Document {
@@ -596,6 +596,35 @@ fn a_document_to_draw_declares_its_notation() {
         );
         assert_eq!(diag.message.check(Catalog::french()), Ok(()));
     }
+}
+
+#[test]
+fn the_language_is_one_known_word() {
+    for (word, lang) in [
+        ("ja", Lang::Ja),
+        ("zh-Hans", Lang::ZhHans),
+        ("zh-Hant", Lang::ZhHant),
+        ("ko", Lang::Ko),
+    ] {
+        assert_eq!(read(&format!("@lang {word}\n")).lang(), Some(lang));
+    }
+    assert_eq!(read("@notation merise\n").lang(), None);
+    // `zh` alone does not say which characters; the tags are as written.
+    assert_eq!(places("@lang zh\n"), [("SRC019", 1, 7)]);
+    assert_eq!(places("@lang JA\n"), [("SRC019", 1, 7)]);
+    assert_eq!(places("@lang\n"), [("SRC019.none", 1, 1)]);
+    assert_eq!(places("@lang ja ko\n"), [("SRC019.many", 1, 10)]);
+    // An attribute of the same name is not the directive.
+    assert_eq!(read("e A { @lang zh }\n").lang(), None);
+    let diags = refusals(b"@lang fr");
+    assert_eq!(
+        diags[0].text(),
+        "unknown language `fr`: the languages are `ja`, `zh-Hans`, `zh-Hant`, `ko`"
+    );
+    // A document built by hand with another word has no language.
+    let mut document = read("@lang ja\n");
+    document.directives[0].values[0].text = "fr".to_string();
+    assert_eq!(document.lang(), None);
 }
 
 #[test]

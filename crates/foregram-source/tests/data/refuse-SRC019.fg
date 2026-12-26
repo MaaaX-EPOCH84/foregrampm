@@ -1,0 +1,6 @@
+@notation merise
+@lang zh
+
+entity A {
+  #id
+}

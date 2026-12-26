@@ -5,6 +5,8 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[cfg(feature = "cjk")]
+use foregram_graph::Lang;
 use foregram_graph::{Anchor, Catalog, Diagnostic, Direction, Graph, Point, Pos};
 use foregram_merise::{Cdm, Drawing, Line, Look, TextBox};
 use foregram_render::{Color, Font, Weight};
@@ -573,8 +575,8 @@ fn a_character_the_font_does_not_draw_is_refused_where_its_text_is() {
     // `check` refuses these at their column; the lowering, which no longer
     // has the file, at the element for a name and at the property.
     let text = format!(
-        "{HEAD}entity A \"客户\" {{\n  #id\n  \"cafe\\u{{301}}\"\n}}\nentity B {{ #id }}\n\
-         association R \"日\" {{ A 0,n; B 0,n }}\n"
+        "{HEAD}entity A \"ab ب ج\" {{\n  #id\n  \"cafe\\u{{301}}\"\n}}\nentity B {{ #id }}\n\
+         association R \"ب\" {{ A 0,n; B 0,n }}\n"
     );
     assert_eq!(
         places(&text, &Look::default()),
@@ -590,13 +592,66 @@ fn a_character_the_font_does_not_draw_is_refused_where_its_text_is() {
     };
     assert_eq!(
         diags[0].text(),
-        "character U+5BA2 is not in the embedded font, Lato 2.015"
+        "character U+0628 is not in the embedded fonts"
     );
     assert!(
         diags[2]
             .text_in(Catalog::french())
             .starts_with("la marque combinante U+0301")
     );
+}
+
+#[test]
+fn a_model_without_its_language_is_refused_once() {
+    // One directive answers for every character: the first says so, beside
+    // the refusals of another kind.
+    let text = format!("{HEAD}entity A \"客户\" {{\n  #id\n  日本\n  ب\n}}\n");
+    let missing = if cfg!(feature = "cjk") {
+        "FNT002"
+    } else {
+        "FNT003"
+    };
+    assert_eq!(
+        places(&text, &Look::default()),
+        [(missing, 2, 1), ("FNT001", 5, 3)]
+    );
+}
+
+#[cfg(feature = "cjk")]
+#[test]
+fn a_model_in_a_language_is_measured_with_its_font() {
+    let look = Look::default();
+    let text = format!("{HEAD}entity A \"顧客\" {{\n  #番号\n  \"nom 名\"\n}}\n");
+    let document = Document::parse(text.as_bytes()).unwrap();
+    let cdm = Cdm::read(&document).unwrap();
+    let lower_in = |lang| cdm.lower_in("g", None, lang, &look);
+    let drawing = lower_in(Some(Lang::Ja)).unwrap();
+    // An ideograph is as wide as the size; the lines are as high as ever.
+    assert_eq!(drawing.boxes[0].title.width, 2 * look.title_size);
+    assert_eq!(drawing.boxes[0].properties[0].width, 2 * look.property_size);
+    let font = Font::embedded_in(Weight::Regular, Some(Lang::Ja)).unwrap();
+    let mixed = font.width("nom 名", look.property_size).unwrap();
+    assert_eq!(drawing.boxes[0].properties[1].width, mixed);
+    let latin = format!("{HEAD}entity A \"ab\" {{\n  #id\n  nom\n}}\n");
+    let latin = lower(&latin);
+    assert_eq!(sizes(&drawing)[0].2, sizes(&latin)[0].2);
+    // The margins take the ink of the CJK font that goes past the line.
+    for weight in Weight::ALL {
+        for lang in Lang::ALL {
+            let font = Font::embedded_in(weight, Some(lang)).unwrap();
+            for size in [look.title_size, look.property_size] {
+                let above = font.ink_ascent(size) - font.ascent(size);
+                let below = font.ink_descent(size) - font.descent(size);
+                assert!(above > 0 && above <= look.padding, "{above} above");
+                assert!(below > 0 && below <= look.padding, "{below} below");
+            }
+        }
+    }
+    // The four languages measure the same here; without one, a refusal.
+    for lang in Lang::ALL {
+        assert_eq!(sizes(&lower_in(Some(lang)).unwrap()), sizes(&drawing));
+    }
+    assert_eq!(lower_in(None).unwrap_err()[0].code, "FNT002");
 }
 
 #[test]

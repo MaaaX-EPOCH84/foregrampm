@@ -16,6 +16,11 @@ publish.workspace = true
 # the diagnostics and catalogues it refuses with, the graph it lowers to, the
 # embedded font that measures its text and the picture it draws. No input or
 # output.
+[features]
+# The CJK font of the renderer, for the texts of a model in Chinese, Japanese
+# or Korean: 40 MB in two weights. Without it they are refused.
+cjk = ["foregram-render/cjk"]
+
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }
 foregram-render = { path = "../foregram-render" }

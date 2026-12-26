@@ -12,6 +12,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# On by default: the command draws Chinese, Japanese and Korean texts. Built
+# without, it is 40 MB smaller and refuses them.
+default = ["cjk"]
+cjk = ["foregram-merise/cjk", "foregram-render/cjk"]
+
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }
 foregram-layout = { path = "../foregram-layout" }

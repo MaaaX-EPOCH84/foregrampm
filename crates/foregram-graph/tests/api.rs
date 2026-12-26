@@ -30,6 +30,7 @@ const SURFACE: &[&str] = &[
     "LAYER_MAX",
     "LAYOUT_FORMAT",
     "Label",
+    "Lang",
     "Layout",
     "Message",
     "Metrics",

@@ -15,11 +15,14 @@
 //! into the `<title>` elements of the SVG, where they can be searched and
 //! show on hover.
 //!
-//! The text a diagram shows is measured and drawn with the embedded font,
-//! Lato 2.015 in two weights, compiled in as it was released (`fonts/`,
-//! under the SIL Open Font License): a [`Font`] gives the width of a text,
-//! refuses a character it does not draw ([`Uncovered`], `FNT001`), and
-//! writes the subset of itself that a drawing embeds. A [`Text`] of a scene
+//! The text a diagram shows is measured and drawn with the embedded fonts,
+//! compiled in as they were released (`fonts/`, under the SIL Open Font
+//! License): Lato 2.015 in two weights and, behind the feature `cjk`, Noto
+//! Sans CJK 2.004 for the Chinese, Japanese and Korean characters Lato does
+//! not have, in the forms of the language the drawing declares. A [`Font`]
+//! gives the width of a text, refuses a character it does not draw
+//! ([`Uncovered`], family `FNT`), and writes the subsets of itself that a
+//! drawing embeds. A [`Text`] of a scene
 //! is kept as `<text>` in the SVG, its font embedded, and drawn from the
 //! glyph outlines in the PNG, at the same place.
 //!
@@ -39,11 +42,17 @@
 //!
 //! - **Drawing**: [`svg`], and `png` with the feature of the same name, bounded by
 //!   [`SCALE_MAX`] and [`PIXELS_MAX`]; [`Style`] for the look.
-//! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`;
+//! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`, or
+//!   for a language by `Font::embedded_in`;
 //!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
 //!   pixel, `Font::ink_ascent` and `Font::ink_descent` for the ink that
 //!   goes past them, `Font::uncovered` and [`Uncovered`] for the characters it does
-//!   not draw, `Font::subset` for the font a drawing embeds.
+//!   not draw, `Font::subset` and `Font::cjk_subset` for the fonts a
+//!   drawing embeds.
+//! - **Language**: `Scene::svg_in`, `Scene::png_in`, `Picture::svg_in` and
+//!   `Picture::png_in` draw as the methods without the suffix do, for texts
+//!   in a `Lang` of `foregram-graph`; without a language, or without the
+//!   feature `cjk`, a CJK character is refused.
 //! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`], [`Text`] — what
 //!   the two outputs draw, exposed so that a caller can render it another
 //!   way (a canvas, for instance) and still show the same thing, or build
@@ -60,6 +69,8 @@
 
 #![deny(missing_docs)]
 
+mod cff;
+mod cjk;
 mod font;
 mod picture;
 mod scene;

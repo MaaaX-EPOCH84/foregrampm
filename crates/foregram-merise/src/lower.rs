@@ -8,7 +8,9 @@
 //! The graph carries no text; the lines measured are returned beside it,
 //! each where the drawing will write it, so that nothing is measured twice.
 
-use foregram_graph::{Anchor, Diagnostic, Direction, Edge, Graph, Label, Node, Point, Pos, Size};
+use foregram_graph::{
+    Anchor, Diagnostic, Direction, Edge, Graph, Label, Lang, Node, Point, Pos, Size,
+};
 use foregram_render::{Color, Font, Weight};
 
 use crate::model::{Cdm, Property};
@@ -154,7 +156,7 @@ struct Element<'a> {
     pos: Pos,
 }
 
-/// Both weights of the embedded font, and the refusals of the texts
+/// Both weights of the embedded fonts, and the refusals of the texts
 /// measured so far.
 struct Measure {
     regular: Font,
@@ -230,7 +232,7 @@ impl Cdm {
     /// `Document::direction` of the source format reads it.
     ///
     /// Returns the drawing, or every refusal found, sorted by position: a
-    /// character the font does not draw (`FNT001`, at the element or the
+    /// character the font does not draw (family `FNT`, at the element or the
     /// property that holds it — `foregram check` gives the column), or a
     /// graph the exchange format refuses, an identifier too long or a box
     /// too large for it (`SCH`, at the element or the link). A model read
@@ -242,9 +244,27 @@ impl Cdm {
         direction: Option<Direction>,
         look: &Look,
     ) -> Result<Drawing, Vec<Diagnostic>> {
+        self.lower_in(name, direction, None, look)
+    }
+
+    /// Lowers a model whose texts are in a language, as [`Cdm::lower`] does
+    /// one without: the characters Lato does not have are measured with the
+    /// CJK font, in the forms of that language. `lang` is the one the file
+    /// declares, as `Document::lang` of the source format reads it; the
+    /// picture is then written by `Picture::svg_in` or `Picture::png_in`,
+    /// with the same. A character that needs a language, or a font the
+    /// build does not hold, is refused once, at the first (`FNT002`,
+    /// `FNT003`).
+    pub fn lower_in(
+        &self,
+        name: &str,
+        direction: Option<Direction>,
+        lang: Option<Lang>,
+        look: &Look,
+    ) -> Result<Drawing, Vec<Diagnostic>> {
         let mut measure = Measure {
-            regular: Font::embedded(Weight::Regular).map_err(|d| vec![d])?,
-            bold: Font::embedded(Weight::Bold).map_err(|d| vec![d])?,
+            regular: Font::embedded_in(Weight::Regular, lang).map_err(|d| vec![d])?,
+            bold: Font::embedded_in(Weight::Bold, lang).map_err(|d| vec![d])?,
             diags: Vec::new(),
         };
 
@@ -353,9 +373,23 @@ impl Cdm {
             })
         } else {
             diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
+            first_of_the_file(&mut diags);
             Err(diags)
         }
     }
+}
+
+/// Keeps the first refusal of a character that needs a language, and the
+/// first that needs a font the build does not hold: one directive, or one
+/// other build, answers for all of them.
+fn first_of_the_file(diags: &mut Vec<Diagnostic>) {
+    let mut seen = Vec::new();
+    diags.retain(|diag| {
+        let once = matches!(diag.code, "FNT002" | "FNT003");
+        let kept = !once || !seen.contains(&diag.code);
+        seen.push(diag.code);
+        kept
+    });
 }
 
 /// The box of an element and its text: the name in a band of its own, a

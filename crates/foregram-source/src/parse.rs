@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use foregram_graph::{Diagnostic, Direction, Message, Pos};
+use foregram_graph::{Diagnostic, Direction, Lang, Message, Pos};
 
 use crate::lex::{self, Tok, Token};
 use crate::model::{Comment, Content, Directive, Document, Element, Item, Value};
@@ -35,6 +35,7 @@ impl Document {
         let document = parser.document();
         parser.judge(&document, &NOTATION);
         parser.judge(&document, &DIRECTION);
+        parser.judge(&document, &LANG);
         if parser.diags.is_empty() {
             Ok(document)
         } else {
@@ -82,12 +83,30 @@ impl Document {
             .into_iter()
             .find(|direction| direction.as_str() == word.text)
     }
+
+    /// The language the header declares by `@lang`, whose forms the drawing
+    /// takes for its CJK texts; `None` when there is no such directive, and
+    /// a text that needs one is then refused when it is measured. A document
+    /// read by [`Document::parse`] names a language or none; one built by
+    /// hand with another word has none.
+    pub fn lang(&self) -> Option<Lang> {
+        let word = self
+            .directives
+            .iter()
+            .find(|directive| directive.key == LANG_KEY)
+            .and_then(|directive| directive.values.first())?;
+        Lang::ALL
+            .into_iter()
+            .find(|lang| lang.as_str() == word.text)
+    }
 }
 
 /// The key of the directive that declares the notation.
 const NOTATION_KEY: &str = "notation";
 /// The key of the directive that declares the direction of the drawing.
 const DIRECTION_KEY: &str = "direction";
+/// The key of the directive that declares the language of the CJK texts.
+const LANG_KEY: &str = "lang";
 
 /// The directions a file may declare by `@direction`, written as the
 /// exchange format names them.
@@ -126,6 +145,15 @@ const DIRECTION: Judged = Judged {
     many: "SRC017.many",
     list: "directions",
     words: || DIRECTIONS.iter().map(|d| d.as_str()).collect(),
+};
+
+const LANG: Judged = Judged {
+    key: LANG_KEY,
+    unknown: "SRC019",
+    none: "SRC019.none",
+    many: "SRC019.many",
+    list: "langs",
+    words: || Lang::ALL.iter().map(|lang| lang.as_str()).collect(),
 };
 
 /// The known words of a directive, as a message lists them.
@@ -183,8 +211,8 @@ impl<'a> Parser<'a> {
         self.diags.push(Diagnostic::new(pos, message));
     }
 
-    /// Judges a directive whose value the format owns, `@notation` or
-    /// `@direction`: one value, which is a known word, as written. The key
+    /// Judges a directive whose value the format owns, `@notation`,
+    /// `@direction` or `@lang`: one value, which is a known word, as written. The key
     /// appears once at most: a second one is `SRC013`.
     fn judge(&mut self, document: &Document, judged: &Judged) {
         // fallback: without the directive there is nothing to judge

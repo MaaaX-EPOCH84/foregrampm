@@ -102,9 +102,9 @@ a whole declares.
 ```
 
 A directive is `@`, a key, then zero or more values. In this version of
-the format every value is opaque but two: the format keeps the words and
+the format every value is opaque but three: the format keeps the words and
 strings with their positions and interprets none of them, except the
-values of `@notation` and `@direction`.
+values of `@notation`, `@direction` and `@lang`.
 
 `@notation` picks the rules the content lines are read by. It must be
 one value naming a notation the format knows — `merise` only in this
@@ -119,6 +119,17 @@ words of the exchange format, written so. It must be one of them,
 otherwise the file is refused with `SRC017`: a mistyped direction would
 otherwise be drawn in another one without a word. A file with no
 `@direction` leaves the choice to the layout, which goes `right`.
+
+`@lang` says in which language the Chinese, Japanese or Korean texts of
+the drawing are, whatever the notation: `ja`, `zh-Hans`, `zh-Hant` or
+`ko`, the BCP 47 tags, written so. The characters do not say it: Unicode
+gives one code to an ideograph these languages draw differently. It must
+be one of them, otherwise the file is refused with `SRC019`; `zh` alone,
+which does not tell simplified from traditional characters, is not one. A
+file with no `@lang` is well formed, and none is supposed: a character
+that takes the CJK font is then refused where the texts are checked, see
+[Embedded fonts](exchange-format.md#embedded-fonts). In a file without
+such a character the directive is allowed and changes nothing.
 
 The layout and the renderer will read the other directives that pin a
 drawing — window, ratio — when they exist. A directive after the first
@@ -439,6 +450,7 @@ numbers:
 | SRC016 | a `@notation` that does not name one known notation: an unknown word, no word, or more than one |
 | SRC017 | a `@direction` that does not name one direction: an unknown word, no word, or more than one |
 | SRC018 | a file to draw with no `@notation`, at the start of the file — produced by `foregram draw`, never by `check` |
+| SRC019 | a `@lang` that does not name one language: an unknown word, no word, or more than one |
 
 The codes are reserved here and produced by the reader, `SRC015` by its
 lookup and `SRC018` when the document is to be drawn; the
@@ -937,4 +949,20 @@ entity A {
 ```
 refuse-SRC017.fg:2:12: error[SRC017]: unknown direction `sideways`: the directions are `right`, `down`, `left`, `up`
 refuse-SRC017.fg: refused (1 error)
+```
+
+`refuse-SRC019.fg` — a language the format does not know:
+
+```
+@notation merise
+@lang zh
+
+entity A {
+  #id
+}
+```
+
+```
+refuse-SRC019.fg:2:7: error[SRC019]: unknown language `zh`: the languages are `ja`, `zh-Hans`, `zh-Hant`, `ko`
+refuse-SRC019.fg: refused (1 error)
 ```

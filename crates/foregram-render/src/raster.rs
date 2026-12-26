@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 
 use foregram_graph::{CURVE_STEPS, Diagnostic, Message, Point, Pos, Rect, polyline};
 
-use crate::font::{Contour, Font, Weight};
+use crate::cff::{self, Dot, Step};
+use crate::font::{Contour, Font, Outline, Weight};
 use crate::picture::{Color, Paint, Picture};
 use crate::scene::{Class, Scene, Shape, Style, Text, div_round, isqrt};
 use crate::{PIXELS_MAX, SCALE_MAX};
@@ -358,36 +359,90 @@ fn span(cover: &mut [i64], xa: i64, xb: i64, width: i64) -> bool {
 }
 
 /// The outlines of a text's glyphs as polygons, in hundredths of a pixel:
-/// each glyph set at its pen position on the baseline, each quadratic arc
+/// each glyph set at its pen position on the baseline, each arc
 /// cut into [`CURVE_STEPS`] straight steps, every point rounded once, from
 /// font units, to the nearest hundredth. All the glyphs fill as one shape, by
-/// the non-zero winding rule, as TrueType asks.
+/// the non-zero winding rule, as both formats of outlines ask.
 fn glyphs(font: &Font, text: &Text) -> Vec<Vec<Point>> {
     // fallback: the characters were checked with the fonts
     let Ok(pens) = font.pens(&text.text) else {
         return Vec::new();
     };
     let em = i128::from(font.units_per_em());
+    let size = i128::from(text.size);
     let mut out = Vec::new();
     for (pen, glyph) in pens {
-        // fallback: every glyph was checked when the font was read
-        let contours = font.contours(glyph, 0).unwrap_or_default();
-        for contour in contours {
-            // A point in font units, times 2 · STEPS², from the pen: the
-            // weights of a step of an arc, and the halves of the implied
-            // on-curve points, stay exact until the one rounding.
-            let to = |(x, y): (i128, i128)| {
-                let unit = 2 * i128::from(CURVE_STEPS * CURVE_STEPS) * em;
-                let size = i128::from(text.size);
-                let pen = 2 * i128::from(CURVE_STEPS * CURVE_STEPS) * i128::from(pen);
-                Point {
-                    x: text.origin.x + div_round((pen + x) * size, unit),
-                    y: text.origin.y + div_round(-y * size, unit),
-                }
+        // The polygons of the glyph, in units of its font times `times`: the
+        // weights of a step of an arc, and the halves of the implied
+        // on-curve points, stay exact until the one rounding.
+        let (polygons, units, times): (Vec<Vec<(i128, i128)>>, i128, i128) = match font.drawn(glyph)
+        {
+            Outline::Quadratic(contours) => (
+                contours.iter().map(flatten).collect(),
+                em,
+                2 * i128::from(CURVE_STEPS * CURVE_STEPS),
+            ),
+            Outline::Cubic(path, units) => (
+                flatten_cubic(&path),
+                i128::from(units),
+                i128::from(CURVE_STEPS * CURVE_STEPS * CURVE_STEPS * cff::ONE),
+            ),
+        };
+        // The pen is in units of the first font, whose em is a multiple of
+        // the other's.
+        let pen = i128::from(pen) * times;
+        let scale = em / units;
+        for polygon in polygons {
+            if polygon.len() < 3 {
+                continue;
+            }
+            let place = |(x, y): (i128, i128)| Point {
+                x: text.origin.x + div_round((pen + scale * x) * size, times * em),
+                y: text.origin.y + div_round(-scale * y * size, times * em),
             };
-            let polygon: Vec<Point> = flatten(&contour).into_iter().map(to).collect();
-            if polygon.len() >= 3 {
-                out.push(polygon);
+            out.push(polygon.into_iter().map(place).collect());
+        }
+    }
+    out
+}
+
+/// The contours of a cubic outline as polygons, in font units times 65536 ·
+/// STEPS³, each arc cut into [`CURVE_STEPS`] steps.
+fn flatten_cubic(path: &[Step]) -> Vec<Vec<(i128, i128)>> {
+    let steps = i128::from(CURVE_STEPS);
+    let cube = steps * steps * steps;
+    let exact = |dot: Dot| (cube * i128::from(dot.0), cube * i128::from(dot.1));
+    let mut out: Vec<Vec<(i128, i128)>> = Vec::new();
+    let mut from = (0, 0);
+    for step in path {
+        if let Step::Move(dot) = *step {
+            out.push(vec![exact(dot)]);
+            from = dot;
+            continue;
+        }
+        // fallback: an outline starts with a move, checked when it was read
+        let Some(polygon) = out.last_mut() else {
+            continue;
+        };
+        match *step {
+            Step::Move(_) => {}
+            Step::Line(dot) => {
+                polygon.push(exact(dot));
+                from = dot;
+            }
+            Step::Curve(one, two, end) => {
+                for k in 1..steps {
+                    let l = steps - k;
+                    let weights = [l * l * l, 3 * k * l * l, 3 * k * k * l, k * k * k];
+                    let dots = [from, one, two, end];
+                    let sum = |part: fn(&Dot) -> i64| -> i128 {
+                        let terms = weights.iter().zip(&dots);
+                        terms.map(|(w, dot)| w * i128::from(part(dot))).sum()
+                    };
+                    polygon.push((sum(|dot| dot.0), sum(|dot| dot.1)));
+                }
+                polygon.push(exact(end));
+                from = end;
             }
         }
     }

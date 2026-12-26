@@ -17,7 +17,8 @@ foregram-graph = { path = "../foregram-graph" }
 # The product's own engine, third engine of the benchmark.
 foregram-layout = { path = "../foregram-layout" }
 # The in-house models: their source files, read and lowered as the product does.
-foregram-merise = { path = "../foregram-merise" }
+# With the CJK font, as the command: the bench measures the graph it lays out.
+foregram-merise = { path = "../foregram-merise", features = ["cjk"] }
 foregram-render = { path = "../foregram-render", features = ["png"] }
 foregram-source = { path = "../foregram-source" }
 # GraphML of Rome and North: read-only tree, position of every element.

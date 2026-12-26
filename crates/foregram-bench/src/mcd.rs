@@ -320,9 +320,9 @@ mod tests {
     fn a_character_the_font_does_not_draw_is_refused_at_its_line() {
         assert_eq!(
             refusals("entite A\n  #id\n  \u{6f22}\n"),
-            [("FNT001", 3, 3)]
+            [("FNT002", 3, 3)]
         );
-        assert_eq!(refusals("entite \u{6f22}\n  #id\n"), [("FNT001", 1, 1)]);
+        assert_eq!(refusals("entite \u{6f22}\n  #id\n"), [("FNT002", 1, 1)]);
     }
 
     #[test]

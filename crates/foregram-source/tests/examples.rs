@@ -33,7 +33,7 @@ const UNFOLDED: &str = "semicolon.fg";
 /// gets: key, line, column. `SRC015` comes from the lookup, when a notation
 /// resolves a reference: its file is with the notation's. `SRC018` refuses
 /// a file to draw, not to read: it has none.
-const REFUSED: [(&str, &str, u32, u32); 16] = [
+const REFUSED: [(&str, &str, u32, u32); 17] = [
     ("refuse-SRC001.fg", "SRC001", 2, 5),
     ("refuse-SRC002.fg", "SRC002", 2, 4),
     ("refuse-SRC003.fg", "SRC003", 2, 3),
@@ -50,6 +50,7 @@ const REFUSED: [(&str, &str, u32, u32); 16] = [
     ("refuse-SRC014.fg", "SRC014", 33, 75),
     ("refuse-SRC016.fg", "SRC016", 1, 11),
     ("refuse-SRC017.fg", "SRC017", 2, 12),
+    ("refuse-SRC019.fg", "SRC019", 2, 7),
 ];
 
 /// The refused file of the section on `check`, where refusals add up.

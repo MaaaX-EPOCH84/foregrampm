@@ -425,7 +425,7 @@ fn the_documentation_shows_check_as_it_is() {
         .filter(|name| name.starts_with("refuse-"))
         .collect();
     names.sort();
-    assert_eq!(names.len(), 16);
+    assert_eq!(names.len(), 17);
     for name in names {
         let path = source_example(&name);
         let (code, out, err) = run(&["check", &path]);
@@ -601,10 +601,15 @@ fn the_merise_documentation_shows_check_as_it_is() {
     }
 }
 
+/// Whether this build holds the CJK font.
+const CJK: bool = cfg!(feature = "cjk");
+/// The refusal of a CJK character in a file that declares no language.
+const MISSING: &str = if CJK { "FNT002" } else { "FNT003" };
+
 /// The file of the section on `check` of the Merise notation that shows the
-/// embedded font at work.
+/// embedded fonts at work.
 const FONT_CDM: &str =
-    "@notation merise\n\nentity CLIENT \"Client 客户\" {\n  #numéro\n  \"pre\\u{301}nom\"\n}\n";
+    "@notation merise\n\nentity CLIENT \"Client 客户 😀\" {\n  #numéro\n  \"pre\\u{301}nom\"\n}\n";
 
 #[test]
 fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
@@ -621,12 +626,16 @@ fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
     let (code, out, err) = run(&["check", path]);
     assert_eq!((code, out.as_str()), (1, ""));
     let err = err.replace(path, "font.fg");
-    assert!(doc.contains(&format!("```\n{err}```")), "{err}");
+    if CJK {
+        assert!(doc.contains(&format!("```\n{err}```")), "{err}");
+    }
 
     // In French and as JSON: the same codes at the same places.
     let (_, _, fr) = run_with(&["--lang", "fr", "check", "-"], FONT_CDM.as_bytes());
     assert!(
-        fr.starts_with("<stdin>:3:23: erreur[FNT001]\u{a0}: le caractère U+5BA2 n'est pas dans la police embarquée, Lato 2.015\n"),
+        fr.starts_with(&format!(
+            "<stdin>:3:23: erreur[{MISSING}]\u{a0}: le caractère U+5BA2 demande la police CJK, "
+        )),
         "{fr}"
     );
     let (_, out, _) = run_with(&["--json", "check", "-"], FONT_CDM.as_bytes());
@@ -640,11 +649,12 @@ fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
         })
         .collect();
     assert_eq!(places.len(), 3);
-    assert_eq!(places[0].0, "FNT001");
+    assert_eq!(places[0].0, MISSING);
+    assert_eq!(places[1].0, "FNT001");
     assert_eq!(places[2].0, "FNT001.combining");
 
     // They come with the refusals of the notation, in the order of the file.
-    let mixed = "@notation merise\nassociation X \"✓\" { A 0,n }\nentity A \"日\" { #id }\n";
+    let mixed = "@notation merise\nassociation X \"ب\" { A 0,n }\nentity A \"日\" { #id }\n";
     let (code, _, err) = run_with(&["check", "-"], mixed.as_bytes());
     assert_eq!(code, 1);
     let codes: Vec<&str> = err
@@ -652,9 +662,9 @@ fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
         .filter_map(|l| l.split("error[").nth(1))
         .map(|rest| &rest[..6])
         .collect();
-    assert_eq!(codes, ["MER007", "FNT001", "FNT001"], "{err}");
+    assert_eq!(codes, ["MER007", "FNT001", MISSING], "{err}");
     assert!(
-        err.contains("<stdin>:2:16: error[FNT001]: character U+2713 "),
+        err.contains("<stdin>:2:16: error[FNT001]: character U+0628 "),
         "{err}"
     );
 
@@ -801,7 +811,8 @@ fn the_models_of_the_corpus_are_drawn_as_recorded() {
         assert!(std::fs::read(&image).unwrap() == drawn(name), "{name}");
     }
     let golden = format!("{}/tests/drawn", env!("CARGO_MANIFEST_DIR"));
-    assert_eq!(std::fs::read_dir(golden).unwrap().count(), DRAWN.len());
+    // The model in Japanese, its file and its image, has a test of its own.
+    assert_eq!(std::fs::read_dir(golden).unwrap().count(), DRAWN.len() + 2);
 }
 
 #[test]
@@ -944,6 +955,48 @@ fn a_drawing_takes_its_title_from_its_file_and_its_direction_from_the_header() {
     let down = source.replace("@notation merise\n", "@notation merise\n@direction down\n");
     let down = draw("gestpret.fg", &down.replace("@direction right\n", ""));
     assert_ne!(down, same);
+}
+
+/// The model in Japanese the documentation shows.
+const JAPANESE: &str = include_str!("drawn/juchu.fg");
+
+#[test]
+fn a_model_in_japanese_is_drawn_in_the_language_it_declares() {
+    assert!(merise_doc().contains(&format!("```\n{JAPANESE}```")));
+    let dir = scratch("draw-cjk");
+    let file = dir.join("juchu.fg").display().to_string();
+    let image = dir.join("juchu.svg");
+    let path = image.display().to_string();
+    let draw = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        run(&["draw", &file, &path])
+    };
+    if !CJK {
+        // A build without the font refuses the first character, and says why.
+        let (code, _, err) = draw(JAPANESE);
+        assert_eq!(code, 1);
+        assert_eq!(err.matches("error[").count(), 1, "{err}");
+        assert!(err.contains(":4:18: error[FNT003]: "), "{err}");
+        assert!(!image.exists());
+        return;
+    }
+    let (code, _, err) = draw(JAPANESE);
+    assert_eq!(code, 0, "{err}");
+    let japanese = std::fs::read(&image).unwrap();
+    assert!(japanese == drawn("juchu"), "tests/drawn/juchu.svg differs");
+    // Another language draws other forms.
+    let (code, _, _) = draw(&JAPANESE.replace("@lang ja", "@lang zh-Hant"));
+    assert_eq!(code, 0);
+    assert_ne!(std::fs::read(&image).unwrap(), japanese);
+    // Without the directive, one refusal, at the first character.
+    let (code, _, err) = draw(&JAPANESE.replace("@lang ja\n", ""));
+    assert_eq!(code, 1);
+    assert_eq!(err.matches("error[").count(), 1, "{err}");
+    assert!(err.contains(":3:18: error[FNT002]: "), "{err}");
+    // A PNG too.
+    let png = dir.join("juchu.png").display().to_string();
+    std::fs::write(&file, JAPANESE).unwrap();
+    assert_eq!(run(&["draw", &file, &png, "--scale", "2"]).0, 0);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use foregram_graph::{Catalog, Pos};
+use foregram_graph::{Catalog, Lang, Pos};
 use foregram_render::{Font, Uncovered, Weight};
 
 fn regular() -> Font {
@@ -33,7 +33,17 @@ fn the_files_are_those_of_the_release() {
         .lines()
         .map(|l| l.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(names, ["Lato-Bold.ttf", "Lato-Regular.ttf", "OFL.txt"]);
+    assert_eq!(
+        names,
+        [
+            "Lato-Bold.ttf",
+            "Lato-Regular.ttf",
+            "NotoSansCJK-Bold.ttc",
+            "NotoSansCJK-Regular.ttc",
+            "OFL-NotoSansCJK.txt",
+            "OFL.txt"
+        ]
+    );
     // The documentation shows the list as it is.
     let doc = std::fs::read_to_string(format!(
         "{}/../../docs/exchange-format.md",
@@ -44,6 +54,8 @@ fn the_files_are_those_of_the_release() {
     let ofl = include_str!("../fonts/OFL.txt");
     assert!(ofl.contains("SIL OPEN FONT LICENSE Version 1.1"));
     assert!(ofl.contains("Reserved Font Name Lato"));
+    let ofl = include_str!("../fonts/OFL-NotoSansCJK.txt");
+    assert!(ofl.contains("SIL OPEN FONT LICENSE Version 1.1"));
 }
 
 #[test]
@@ -165,15 +177,13 @@ fn control_characters_and_combining_marks_are_uncovered() {
 fn both_weights_cover_the_same_characters() {
     let (regular, bold) = (regular(), bold());
     let mut covered = 0;
-    for code in 0..=0x10FFFF {
-        let Some(c) = char::from_u32(code) else {
-            continue;
-        };
-        let text = c.to_string();
-        assert_eq!(regular.uncovered(&text), bold.uncovered(&text), "{text:?}");
-        if regular.uncovered(&text).is_empty() {
-            covered += 1;
-        }
+    // A thousand characters a text: the refusals of each are compared.
+    let all: Vec<char> = ('\0'..=char::MAX).collect();
+    for part in all.chunks(1000) {
+        let text: String = part.iter().collect();
+        let refused = regular.uncovered(&text);
+        assert_eq!(refused, bold.uncovered(&text));
+        covered += part.len() - refused.len();
     }
     // 2164 characters mapped, less U+0000 and 136 combining marks.
     assert_eq!(covered, 2027);
@@ -182,12 +192,12 @@ fn both_weights_cover_the_same_characters() {
 #[test]
 fn the_refusal_names_the_code_point() {
     let at = Pos { line: 3, col: 7 };
-    let diag = uncovered(0, '中', false).diagnostic(at);
+    let diag = uncovered(0, '😀', false).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
     assert_eq!(diag.pos, at);
     assert_eq!(
         diag.render(Catalog::english()),
-        "3:7: error[FNT001]: character U+4E2D is not in the embedded font, Lato 2.015"
+        "3:7: error[FNT001]: character U+1F600 is not in the embedded fonts"
     );
     let diag = uncovered(1, '\u{301}', true).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
@@ -237,4 +247,144 @@ fn a_subset_is_a_truetype_file_with_ten_tables() {
     assert_eq!(sum, 0xB1B0_AFBA);
     // Far smaller than the font it comes from.
     assert!(subset.len() < 8_000, "{}", subset.len());
+}
+
+/// A character of the CJK font lacks a language, or the font itself in a
+/// build without the feature.
+#[test]
+fn a_cjk_character_without_a_language_says_what_it_lacks() {
+    let at = Pos { line: 3, col: 7 };
+    let refused = |c| uncovered(0, c, false).diagnostic(at);
+    if cfg!(feature = "cjk") {
+        for c in ['中', 'あ', '한', '、', '𠮟', '✓'] {
+            assert_eq!(refused(c).code, "FNT002", "{c}");
+        }
+        assert_eq!(
+            refused('中').render(Catalog::english()),
+            "3:7: error[FNT002]: character U+4E2D takes the CJK font, whose forms depend on the language: `@lang` declares one of `ja`, `zh-Hans`, `zh-Hant`, `ko`"
+        );
+    } else {
+        for c in ['中', 'あ', '한', '、', '𠮟'] {
+            assert_eq!(refused(c).code, "FNT003", "{c}");
+        }
+        assert_eq!(
+            refused('中').render(Catalog::english()),
+            "3:7: error[FNT003]: character U+4E2D takes the CJK font, which this build does not hold (Cargo feature `cjk`)"
+        );
+        // A language changes nothing there, and Lato is as without one.
+        let font = Font::embedded_in(Weight::Regular, Some(Lang::Ja)).unwrap();
+        assert_eq!(font.uncovered("a中"), [uncovered(1, '中', false)]);
+        assert_eq!(font.cjk_subset("a").unwrap(), None);
+    }
+}
+
+#[test]
+fn the_marks_and_the_letters_only_shaping_places_are_refused_in_every_language() {
+    // The voiced mark of kana, a tone mark, the letters `한` is made of.
+    for lang in std::iter::once(None).chain(Lang::ALL.map(Some)) {
+        let font = Font::embedded_in(Weight::Regular, lang).unwrap();
+        for c in ['\u{3099}', '\u{302A}', '\u{1112}', '\u{1161}', '\u{11AB}'] {
+            assert_eq!(font.uncovered(&c.to_string()), [uncovered(0, c, true)]);
+        }
+        assert_eq!(font.uncovered("\u{7}"), [uncovered(0, '\u{7}', false)]);
+    }
+}
+
+#[cfg(feature = "cjk")]
+mod cjk {
+    use super::*;
+
+    fn font(lang: Lang) -> Font {
+        Font::embedded_in(Weight::Regular, Some(lang)).unwrap()
+    }
+
+    #[test]
+    fn a_text_is_measured_across_both_fonts_and_rounded_once() {
+        let font = font(Lang::Ja);
+        // 1000 units to the em against Lato's 2000: an ideograph is the em.
+        assert_eq!(font.width("中文", 1300), Ok(2600));
+        // `A` is 1354 units of Lato, a syllable of hangul 920 of its font.
+        assert_eq!(font.width("A한", 2000), Ok(1354 + 1840));
+        // (1354 + 2000) × 1300 / 2000 = 2180.1.
+        assert_eq!(font.width("A中", 1300), Ok(2180));
+        // Lato's own characters are measured as without the language.
+        let lato = regular();
+        let text = "Œuvre — « été » · 0,n €";
+        assert_eq!(font.width(text, 1300), lato.width(text, 1300));
+        assert_eq!(font.ascent(1300), lato.ascent(1300));
+        assert_eq!(font.descent(1300), lato.descent(1300));
+        assert_eq!(font.subset(text), lato.subset(text));
+        assert_eq!(font.cjk_subset(text), Ok(None));
+    }
+
+    #[test]
+    fn a_language_without_the_character_still_refuses_it() {
+        assert_eq!(
+            font(Lang::Ko).uncovered("中😀文"),
+            [uncovered(1, '😀', false)]
+        );
+        assert_eq!(
+            font(Lang::Ko).cjk_subset("中😀"),
+            Err(uncovered(1, '😀', false))
+        );
+    }
+
+    #[test]
+    fn both_fonts_and_both_weights_cover_the_same_characters() {
+        let fonts = Weight::ALL.map(|w| Font::embedded_in(w, Some(Lang::ZhHant)).unwrap());
+        let mut covered = 0;
+        // A thousand characters a text: the refusals of each are compared.
+        let all: Vec<char> = ('\0'..=char::MAX).collect();
+        for part in all.chunks(1000) {
+            let text: String = part.iter().collect();
+            let [regular, bold] = fonts.each_ref().map(|font| font.uncovered(&text));
+            assert_eq!(regular, bold);
+            covered += part.len() - regular.len();
+        }
+        // 2027 of Lato, 44221 only the CJK font maps, less its 366 marks
+        // and conjoining letters.
+        assert_eq!(covered, 2027 + 44221 - MARKS);
+    }
+
+    /// The marks and conjoining letters of the CJK font.
+    const MARKS: usize = 366;
+
+    #[test]
+    fn each_language_draws_its_own_form() {
+        // `直` has a form of its own in three languages at least; kana and
+        // hangul are the same in all.
+        let subsets = |text: &str| -> Vec<Vec<u8>> {
+            let mut all: Vec<Vec<u8>> = Lang::ALL
+                .iter()
+                .map(|&lang| outlines(&font(lang).cjk_subset(text).unwrap().unwrap()))
+                .collect();
+            all.sort();
+            all.dedup();
+            all
+        };
+        assert!(subsets("直").len() >= 2);
+        assert!(subsets("、").len() >= 2);
+        assert_eq!(subsets("アあ한글").len(), 1);
+    }
+
+    /// The `CFF ` table of a font file, its first by tag.
+    fn outlines(font: &[u8]) -> Vec<u8> {
+        assert_eq!(&font[12..16], b"CFF ");
+        let word = |at: usize| u32::from_be_bytes(font[at..at + 4].try_into().unwrap()) as usize;
+        font[word(20)..word(20) + word(24)].to_vec()
+    }
+
+    #[test]
+    fn a_cjk_subset_is_the_same_bytes_whatever_the_order_and_sums_right() {
+        let font = font(Lang::Ja);
+        let one = font.cjk_subset("顧客 client 番号").unwrap().unwrap();
+        assert_eq!(font.cjk_subset("番号号顧客").unwrap().unwrap(), one);
+        assert_ne!(font.cjk_subset("番号").unwrap().unwrap(), one);
+        assert_eq!(&one[..6], b"OTTO\0\x09");
+        let sum = one.chunks(4).fold(0u32, |sum, w| {
+            sum.wrapping_add(u32::from_be_bytes([w[0], w[1], w[2], w[3]]))
+        });
+        assert_eq!(sum, 0xB1B0_AFBA);
+        assert!(one.len() < 8_000, "{}", one.len());
+    }
 }
