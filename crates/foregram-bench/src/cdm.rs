@@ -24,10 +24,10 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Graph, Vec<Diagnostic>> {
     // by the reading.
     document.require_notation().map_err(|diag| vec![diag])?;
     let cdm = Cdm::read(&document)?;
-    let drawing = cdm.lower_in(
+    let drawing = cdm.lower_with(
         name,
         document.direction(),
-        document.lang(),
+        document.writing(),
         &Look::default(),
     )?;
     Ok(drawing.graph)

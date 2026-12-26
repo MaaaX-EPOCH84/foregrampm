@@ -86,10 +86,14 @@ pub(crate) fn missing(c: char) -> Missing {
         None if within(BLOCKS, c) => Missing::Font,
         None => Missing::Nothing,
         // The faces and the weights cover the same characters.
-        Some((_, data)) => match Map::read(data, Lang::Ja).and_then(|map| map.glyph(data, c)) {
-            Some(_) => Missing::Language,
-            None => Missing::Nothing,
-        },
+        Some((_, data)) => {
+            let cmap = tables(data, Lang::Ja).and_then(|tables| tables.get("cmap").copied());
+            let map = cmap.and_then(|cmap| Map::read(data, cmap));
+            match map.and_then(|map| map.glyph(data, c)) {
+                Some(_) => Missing::Language,
+                None => Missing::Nothing,
+            }
+        }
     }
 }
 
@@ -133,17 +137,16 @@ fn tables(data: &[u8], lang: Lang) -> Option<BTreeMap<&'static str, Table>> {
     directory(data, at, b"OTTO")
 }
 
-/// The character map of a face: Unicode in full, platform 3 encoding 10,
+/// The character map of a font: Unicode in full, platform 3 encoding 10,
 /// format 12, whose sorted runs are searched where they stand.
 #[derive(Clone, Copy, Debug)]
-struct Map {
+pub(crate) struct Map {
     runs: usize,
     count: usize,
 }
 
 impl Map {
-    fn read(data: &[u8], lang: Lang) -> Option<Map> {
-        let cmap = *tables(data, lang)?.get("cmap")?;
+    pub(crate) fn read(data: &[u8], cmap: Table) -> Option<Map> {
         let count = usize::from(u16_at(data, cmap.start + 2)?);
         for i in 0..count {
             let at = cmap.start + 4 + 8 * i;
@@ -164,7 +167,7 @@ impl Map {
         None
     }
 
-    fn glyph(&self, data: &[u8], c: char) -> Option<u16> {
+    pub(crate) fn glyph(&self, data: &[u8], c: char) -> Option<u16> {
         let code = u32::from(c);
         let (mut low, mut high) = (0, self.count);
         while low < high {
@@ -246,7 +249,7 @@ impl Face {
         let glyphs = usize::from(u16_at(data, maxp.start + 4).ok_or("maxp")?);
         let long = usize::from(u16_at(data, hhea.start + 34).ok_or("hhea")?);
         let metrics = read_hmtx(data, table("hmtx")?, glyphs, long).ok_or("hmtx")?;
-        let map = Map::read(data, lang).ok_or("cmap")?;
+        let map = Map::read(data, table("cmap")?).ok_or("cmap")?;
         let outlines = table("CFF ")?;
         let cff = data
             .get(outlines.start..outlines.end)

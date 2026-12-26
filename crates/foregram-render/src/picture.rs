@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use foregram_graph::{Diagnostic, Lang, Rect};
+use foregram_graph::{Diagnostic, Lang, Rect, Writing};
 
 use crate::scene::{Shape, Text, read_fonts};
 
@@ -104,7 +104,16 @@ impl Picture {
     /// The SVG of a picture whose texts are in a language, as
     /// `Scene::svg_in` takes it.
     pub fn svg_in(&self, lang: Option<Lang>) -> Result<String, Diagnostic> {
-        crate::svg::write_picture(self, &read_fonts(self.texts(), lang)?)
+        self.svg_with(Writing {
+            lang,
+            ..Writing::default()
+        })
+    }
+
+    /// The SVG of a picture whose texts are written as a file declares, as
+    /// `Scene::svg_with` takes it.
+    pub fn svg_with(&self, writing: Writing) -> Result<String, Diagnostic> {
+        crate::svg::write_picture(self, &read_fonts(self.texts(), writing)?)
     }
 
     /// The PNG of the picture, in colour, RGB on 8 bits, at `scale` pixels
@@ -121,7 +130,18 @@ impl Picture {
     /// `Scene::svg_in` takes it.
     #[cfg(feature = "png")]
     pub fn png_in(&self, scale: i64, lang: Option<Lang>) -> Result<Vec<u8>, Diagnostic> {
-        crate::raster::render_picture(self, scale, &read_fonts(self.texts(), lang)?)
+        let writing = Writing {
+            lang,
+            ..Writing::default()
+        };
+        self.png_with(scale, writing)
+    }
+
+    /// The PNG of a picture whose texts are written as a file declares, as
+    /// `Scene::svg_with` takes it.
+    #[cfg(feature = "png")]
+    pub fn png_with(&self, scale: i64, writing: Writing) -> Result<Vec<u8>, Diagnostic> {
+        crate::raster::render_picture(self, scale, &read_fonts(self.texts(), writing)?)
     }
 
     /// The texts the picture draws, in drawing order.

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use foregram_graph::{Diagnostic, Direction, Lang, Message, Pos};
+use foregram_graph::{Diagnostic, Direction, Emoji, Lang, Message, Pos, Writing};
 
 use crate::lex::{self, Tok, Token};
 use crate::model::{Comment, Content, Directive, Document, Element, Item, Value};
@@ -36,6 +36,7 @@ impl Document {
         parser.judge(&document, &NOTATION);
         parser.judge(&document, &DIRECTION);
         parser.judge(&document, &LANG);
+        parser.judge(&document, &EMOJI);
         if parser.diags.is_empty() {
             Ok(document)
         } else {
@@ -99,6 +100,32 @@ impl Document {
             .into_iter()
             .find(|lang| lang.as_str() == word.text)
     }
+
+    /// How the header asks by `@emoji` for the emoji to be shown, those that
+    /// no selector of their own follows; `None` when there is no such
+    /// directive, and they are then in colour. A document read by
+    /// [`Document::parse`] names a way or none; one built by hand with
+    /// another word has none.
+    pub fn emoji(&self) -> Option<Emoji> {
+        let word = self
+            .directives
+            .iter()
+            .find(|directive| directive.key == EMOJI_KEY)
+            .and_then(|directive| directive.values.first())?;
+        Emoji::ALL
+            .into_iter()
+            .find(|emoji| emoji.as_str() == word.text)
+    }
+
+    /// All the header declares of the writing of the texts, `@lang` and
+    /// `@emoji`: what the measure and the drawing take together.
+    pub fn writing(&self) -> Writing {
+        Writing {
+            lang: self.lang(),
+            // fallback: without the directive, the emoji are in colour
+            emoji: self.emoji().unwrap_or_default(),
+        }
+    }
 }
 
 /// The key of the directive that declares the notation.
@@ -107,6 +134,8 @@ const NOTATION_KEY: &str = "notation";
 const DIRECTION_KEY: &str = "direction";
 /// The key of the directive that declares the language of the CJK texts.
 const LANG_KEY: &str = "lang";
+/// The key of the directive that tells how the emoji are shown.
+const EMOJI_KEY: &str = "emoji";
 
 /// The directions a file may declare by `@direction`, written as the
 /// exchange format names them.
@@ -154,6 +183,15 @@ const LANG: Judged = Judged {
     many: "SRC019.many",
     list: "langs",
     words: || Lang::ALL.iter().map(|lang| lang.as_str()).collect(),
+};
+
+const EMOJI: Judged = Judged {
+    key: EMOJI_KEY,
+    unknown: "SRC020",
+    none: "SRC020.none",
+    many: "SRC020.many",
+    list: "ways",
+    words: || Emoji::ALL.iter().map(|emoji| emoji.as_str()).collect(),
 };
 
 /// The known words of a directive, as a message lists them.

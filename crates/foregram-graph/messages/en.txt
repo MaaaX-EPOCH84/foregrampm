@@ -165,6 +165,11 @@ FNT001 = character {char} is not in the embedded fonts
 FNT001.combining = combining mark {char} cannot be placed without shaping: write the precomposed character
 FNT002 = character {char} takes the CJK font, whose forms depend on the language: `@lang` declares one of {langs}
 FNT003 = character {char} takes the CJK font, which this build does not hold (Cargo feature `cjk`)
+FNT004 = the colour emoji font has no emoji {char}
+FNT004.mono = the monochrome emoji font has no emoji {char}: U+FE0F after it, or `@emoji color`, shows it in colour
+FNT004.sequence = the colour emoji font has no emoji for this sequence of {n} characters, from {char}
+FNT004.sequence-mono = the monochrome emoji font has no emoji for this sequence of {n} characters, from {char}: U+FE0F after the first, or `@emoji color`, asks for the colour one
+FNT005 = emoji {char} takes the emoji fonts, which this build does not hold (Cargo feature `emoji`)
 
 # Internal errors: an invariant of the product broke, the file may be right
 INT001 = internal error, please report it: node "{id}" has no place in a layout taken as checked
@@ -201,6 +206,9 @@ SRC018 = no `@notation`: a file to draw declares one, and the notations are {not
 SRC019 = unknown language `{name}`: the languages are {langs}
 SRC019.none = `@lang` names no language: the languages are {langs}
 SRC019.many = `@lang` names one language, not {n}: the languages are {langs}
+SRC020 = unknown way to show the emoji `{name}`: the ways are {ways}
+SRC020.none = `@emoji` names no way to show the emoji: the ways are {ways}
+SRC020.many = `@emoji` names one way to show the emoji, not {n}: the ways are {ways}
 
 # Merise notation: the conceptual data model
 MER001 = kind `{kind}`: a Merise element is an `entity` or an `association`

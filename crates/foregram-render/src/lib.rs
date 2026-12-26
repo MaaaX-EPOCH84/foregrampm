@@ -26,6 +26,10 @@
 //! is kept as `<text>` in the SVG, its font embedded, and drawn from the
 //! glyph outlines in the PNG, at the same place.
 //!
+//! Behind the feature `emoji`, Noto Color Emoji 2.057 and Noto Emoji 3.002
+//! draw the emoji, in their colours or in the ink of the text. Both outputs
+//! hold them as shapes, over the characters, which the SVG keeps.
+//!
 //! A notation has a look of its own, in colour: it builds a [`Picture`],
 //! layers of shapes each with its paint, drawn by the same two outputs. The
 //! neutral look stays grey, and its PNG greyscale.
@@ -42,17 +46,22 @@
 //!
 //! - **Drawing**: [`svg`], and `png` with the feature of the same name, bounded by
 //!   [`SCALE_MAX`] and [`PIXELS_MAX`]; [`Style`] for the look.
-//! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`, or
-//!   for a language by `Font::embedded_in`;
+//! - **Font**: [`Font`], read from one [`Weight`] by `Font::embedded`, for
+//!   a language by `Font::embedded_in`, or for all that a file declares, a
+//!   `Writing` of `foregram-graph`, by `Font::embedded_with`;
 //!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
 //!   pixel, `Font::ink_ascent` and `Font::ink_descent` for the ink that
 //!   goes past them, `Font::uncovered` and [`Uncovered`] for the characters it does
-//!   not draw, `Font::subset` and `Font::cjk_subset` for the fonts a
+//!   not draw, `Font::refusal` for what a file is told of one,
+//!   `Font::subset` and `Font::cjk_subset` for the fonts a
 //!   drawing embeds.
 //! - **Language**: `Scene::svg_in`, `Scene::png_in`, `Picture::svg_in` and
 //!   `Picture::png_in` draw as the methods without the suffix do, for texts
 //!   in a `Lang` of `foregram-graph`; without a language, or without the
-//!   feature `cjk`, a CJK character is refused.
+//!   feature `cjk`, a CJK character is refused. `Scene::svg_with`,
+//!   `Scene::png_with`, `Picture::svg_with` and `Picture::png_with` take a
+//!   `Writing`: the language, and how an emoji without a selector is shown;
+//!   without the feature `emoji`, an emoji is refused.
 //! - **Scene**: [`Scene`], [`Item`], [`Shape`], [`Class`], [`Text`] — what
 //!   the two outputs draw, exposed so that a caller can render it another
 //!   way (a canvas, for instance) and still show the same thing, or build
@@ -71,13 +80,17 @@
 
 mod cff;
 mod cjk;
+mod emoji;
 mod font;
 mod picture;
 mod scene;
+mod shapes;
 mod svg;
 
 #[cfg(feature = "png")]
 mod raster;
+#[cfg(feature = "png")]
+mod tile;
 
 pub use font::{Font, Uncovered, Weight};
 pub use picture::{Color, Layer, Mark, Paint, Picture, Stroke};

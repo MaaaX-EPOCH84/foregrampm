@@ -7,6 +7,8 @@
 
 #[cfg(feature = "cjk")]
 use foregram_graph::Lang;
+#[cfg(feature = "emoji")]
+use foregram_graph::{Emoji, Writing};
 use foregram_graph::{Point, Rect};
 use foregram_render::{Class, Font, Item, Scene, Shape, Style, Text, Weight};
 
@@ -369,6 +371,137 @@ fn an_ideograph_is_drawn_where_its_width_says() {
     );
     // A frame: its middle is empty.
     assert!(!ink(60, 58));
+}
+
+/// A scene of emoji and text: a solid, gradients, a flag and its folds, a
+/// sequence, one in the ink of the text whatever the drawing asks.
+#[cfg(feature = "emoji")]
+fn emoji_scene() -> Scene {
+    texts(vec![
+        text(500, 1300, 1300, Weight::Bold, "Go 🚀 & 🇫🇷!"),
+        text(500, 2700, 1300, Weight::Regular, "🚀 1️⃣ ©⚠\u{FE0E}👩🏽‍💻é"),
+    ])
+}
+
+#[cfg(feature = "emoji")]
+const INK: Writing = Writing {
+    lang: None,
+    emoji: Emoji::Mono,
+};
+
+#[cfg(feature = "emoji")]
+#[test]
+fn a_scene_with_emoji_renders_to_the_golden_svg_and_png() {
+    let style = Style::default();
+    for (writing, name) in [(Writing::default(), "emoji"), (INK, "emoji-mono")] {
+        let svg = emoji_scene().svg_with(&style, writing).unwrap();
+        assert_eq!(svg.as_bytes(), golden(&format!("{name}.svg")), "{name}");
+        let png = emoji_scene().png_with(&style, 4, writing).unwrap();
+        assert_eq!(decode(&png), decode(&golden(&format!("{name}.png"))));
+    }
+    // In colour is what a scene does by itself.
+    let svg = emoji_scene().svg(&style).unwrap();
+    assert_eq!(svg.as_bytes(), golden("emoji.svg"));
+}
+
+#[cfg(feature = "emoji")]
+#[test]
+fn an_emoji_stays_in_the_text_under_its_shape() {
+    let svg = emoji_scene().svg(&Style::default()).unwrap();
+    // The characters of each line, tags out, are those of its text.
+    let texts: Vec<String> = svg
+        .lines()
+        .filter(|l| l.starts_with("<text"))
+        .map(|l| {
+            let mut out = String::new();
+            for part in l.split('<') {
+                out.push_str(part.split_once('>').map_or("", |(_, rest)| rest));
+            }
+            out
+        })
+        .collect();
+    assert_eq!(texts, ["Go 🚀 &amp; 🇫🇷!", "🚀 1️⃣ ©⚠\u{FE0E}👩🏽‍💻é"]);
+    // Defined once each, before the items, and used where the pen stands.
+    assert_eq!(svg.matches("<defs>").count(), 1);
+    let ids: Vec<&str> = svg
+        .lines()
+        .filter_map(|l| l.strip_prefix("<g id=\"")?.strip_suffix("\">"))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "emoji-1f1eb-1f1f7",
+            "emoji-1f469-1f3fd-200d-1f4bb",
+            "emoji-1f680",
+            "emoji-31-20e3",
+            "emoji-mono-26a0",
+        ]
+    );
+    assert_eq!(svg.matches("xlink:href=\"#emoji-1f680\"").count(), 2);
+    assert_eq!(svg.matches("<use ").count(), 6);
+    let bold = Font::embedded(Weight::Bold).unwrap();
+    let x = 500 + bold.width("Go ", 1300).unwrap();
+    let place = format!(
+        "<use class=\"text\" xlink:href=\"#emoji-1f680\" transform=\"translate({}.{:02} 13) scale(0.0126953125)\"/>",
+        x / 100,
+        x % 100
+    );
+    assert!(svg.contains(&place), "{place}");
+    // Every reference inside has its definition.
+    for part in svg.split("url(#").skip(1) {
+        let id = part.split(')').next().unwrap();
+        assert!(svg.contains(&format!(" id=\"{id}\"")), "{id}");
+    }
+}
+
+#[cfg(feature = "emoji")]
+#[test]
+fn a_text_of_emoji_alone_embeds_no_font() {
+    let scene = texts(vec![text(500, 2200, 1300, Weight::Regular, "🚀")]);
+    let svg = scene.svg_with(&Style::default(), INK).unwrap();
+    assert!(!svg.contains("@font-face") && !svg.contains("base64"));
+    // The rule of the texts stays: it gives the emoji its ink.
+    assert!(svg.contains(".text{fill:#333333;"), "{svg}");
+}
+
+#[cfg(feature = "emoji")]
+#[test]
+fn a_text_goes_on_after_an_emoji_where_its_width_says() {
+    let style = Style::default();
+    for writing in [Writing::default(), INK] {
+        let font = Font::embedded_with(Weight::Regular, writing).unwrap();
+        // 1024 hundredths: an advance of each font is whole at that size.
+        let after = font.width("🚀", 1024).unwrap();
+        let png = |items| decode(&texts(items).png_with(&style, 4, writing).unwrap());
+        let whole = png(vec![text(500, 2200, 1024, Weight::Regular, "🚀|")]);
+        let cut = png(vec![
+            text(500, 2200, 1024, Weight::Regular, "🚀"),
+            text(500 + after, 2200, 1024, Weight::Regular, "|"),
+        ]);
+        assert_eq!(whole, cut);
+        // An emoji past the edges of the sheet is cut to it.
+        let out = png(vec![
+            text(-700, 400, 2000, Weight::Regular, "🇫🇷"),
+            text(12500, 3400, 2000, Weight::Regular, "🚀"),
+            text(90000, 90000, 2000, Weight::Regular, "🚀"),
+        ]);
+        assert!(out.2.iter().any(|&p| p < 255));
+    }
+}
+
+#[cfg(feature = "emoji")]
+#[test]
+fn an_emoji_the_ink_has_not_is_refused_by_both_outputs() {
+    let style = Style::default();
+    let scene = texts(vec![text(500, 2200, 1300, Weight::Regular, "ok 🫩")]);
+    assert!(scene.svg(&style).is_ok());
+    for fault in [
+        scene.svg_with(&style, INK).unwrap_err(),
+        scene.png_with(&style, 1, INK).unwrap_err(),
+    ] {
+        assert_eq!(fault.code, "FNT004");
+        assert!(fault.text().starts_with("the monochrome emoji font "));
+    }
 }
 
 /// Base 64 back to bytes, standard alphabet, padded.

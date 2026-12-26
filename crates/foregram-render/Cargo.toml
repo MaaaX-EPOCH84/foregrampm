@@ -18,6 +18,8 @@ png = ["dep:png"]
 # Compiles in the CJK font, 40 MB in two weights: without the feature, a CJK
 # character is refused.
 cjk = []
+# Compiles in the emoji fonts, 7 MB: without the feature, an emoji is refused.
+emoji = []
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }

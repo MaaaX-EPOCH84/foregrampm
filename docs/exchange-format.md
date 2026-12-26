@@ -1025,7 +1025,8 @@ measure. A text of size zero or less, or empty, is not drawn. Its
 characters are checked before anything is drawn: one the fonts do not
 draw is refused, family `FNT`, without a position, the scene having none to
 give. A scene has no language either: the caller names it (`Scene::svg_in`,
-`Scene::png_in`) to draw Chinese, Japanese or Korean texts.
+`Scene::png_in`) to draw Chinese, Japanese or Korean texts, or gives with it
+how the emoji are shown (`Scene::svg_with`, `Scene::png_with`).
 
 - In the SVG, a text is a `<text>` holding its characters, escaped, which
   a search finds: `x`, `y` and `font-size` in pixels, `font-weight="700"`
@@ -1044,6 +1045,17 @@ give. A scene has no language either: the caller names it (`Scene::svg_in`,
   for such a fallback; the subset has no table for either. A scene with no
   drawn text carries neither font nor text rule: the SVG of a layout is
   unchanged by the texts.
+- In the SVG, an emoji is shapes, in its colours or in the ink of the text:
+  no viewer needs to read a font in colour, and none puts its own emoji in
+  the place. Each one the drawing uses is defined once in `<defs>`, a group
+  whose identifier is its code points without the selectors
+  (`emoji-1f680`, `emoji-mono-1f680`), and set by a `<use>` after the text
+  that holds it. Its characters stay in the `<text>`, in a transparent
+  `<tspan>`, where a search and a copy find them, and what follows starts
+  at the place where it was measured. The outlines are rounded to a tenth
+  of a unit of the font, under a hundredth of a pixel at 60 px. The folds
+  of a flag are a gradient in the blend mode soft light: a viewer that does
+  not blend lays it over plainly.
 - In the PNG, a text is the outlines of its glyphs, filled in the ink by
   the same rasteriser, as one shape by the non-zero winding rule: each
   glyph set at its pen position, the advances summed as for its width,
@@ -1052,6 +1064,12 @@ give. A scene has no language either: the caller names it (`Scene::svg_in`,
   rounded once, from font units, to the nearest hundredth. No hinting.
   The last glyph's ink therefore ends within the measured width, and a
   text cut in two at the width of its first part draws the same pixels.
+- In the PNG, an emoji in colour is drawn after the glyphs of its text, its
+  layers from the bottom up, by the same rasteriser: gradients taken at the
+  centre of each pixel, colours mixed in sRGB as a viewer of the SVG does,
+  integers all the way. The image of a scene being grey, each colour gives
+  its luma, 299 parts of red, 587 of green and 114 of blue in a thousand.
+  One in the ink is a glyph like the others.
 
 ### Pictures, in colour
 
@@ -1087,7 +1105,7 @@ The first such look is that of the Merise notation, in
 ## Embedded fonts
 
 The text of a diagram is measured and drawn with fonts compiled
-into `foregram-render`, Regular and Bold:
+into `foregram-render`, Regular and Bold but for the emoji:
 
 - **Lato 2.015**, as released at
   `https://www.latofonts.com/files/Lato2OFL.zip` (version string `Version
@@ -1096,7 +1114,15 @@ into `foregram-render`, Regular and Bold:
   `https://github.com/notofonts/noto-cjk` (`Sans/OTC/`), draws the
   Chinese, Japanese and Korean characters, and the signs, that Lato does
   not have. It is 40 MB, behind the Cargo feature `cjk` of
-  `foregram-render`, which the `foregram` command turns on.
+  `foregram-render`, which the `foregram` command turns on;
+- **Noto Color Emoji 2.057**, as released under the tag
+  `v2026-09-24-unicode18_0` of `https://github.com/googlefonts/noto-emoji`
+  (`2D/fonts/Noto-COLRv1.ttf`), draws the emoji in their colours;
+- **Noto Emoji 3.002**, from `https://github.com/google/fonts` at the
+  commit `b979dba422e445492b0eb9951ac52ee0b4d648c3` (`ofl/notoemoji/`),
+  draws them in the ink of the text, in its regular weight alone. The two
+  are 7 MB, behind the Cargo feature `emoji`, which the command turns on
+  too.
 
 The files lie unmodified under
 `crates/foregram-render/fonts/`, with their licences and
@@ -1105,8 +1131,12 @@ their fingerprints, `SHA256SUMS`, which `scripts/check.sh` verifies:
 ```
 bf1b8130069b44b9148eeece35e5423bedac49777ba746615b826b8276574a7b  Lato-Bold.ttf
 6f6940be0835c3ddec9199e5fc42be4cbc61ebcfd58c623fdf719366253f1780  Lato-Regular.ttf
+b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c  Noto-COLRv1.ttf
+de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551  NotoEmoji[wght].ttf
 faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb  NotoSansCJK-Bold.ttc
 b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a  NotoSansCJK-Regular.ttc
+6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  OFL-NotoColorEmoji.txt
+500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b  OFL-NotoEmoji.txt
 6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  OFL-NotoSansCJK.txt
 bac163b7ef3044511d80804165ff7ca3df6677da83ed32f21fa6c17041d6fa28  OFL.txt
 ```
@@ -1114,11 +1144,12 @@ bac163b7ef3044511d80804165ff7ca3df6677da83ed32f21fa6c17041d6fa28  OFL.txt
 No font of the machine is ever read: the same text gives the same widths
 everywhere.
 
-**Licence.** Both are under the SIL Open Font License 1.1, Lato with the
+**Licence.** All are under the SIL Open Font License 1.1, Lato with the
 Reserved Font Name "Lato". The fonts are bundled with the software as the
 licence allows. A drawing embeds a subset of a font inside the file
 itself; the licence's FAQ (1.11, 1.12) calls that embedding, to which the
-rules on modified versions do not apply.
+rules on modified versions do not apply. The shapes of an emoji are part of
+the drawing in the same way.
 
 **Reading Lato.** The reader is written here and reads only `head`, `hhea`,
 `maxp`, `hmtx`, `loca`, `glyf` and the Windows Unicode `cmap` (platform
@@ -1138,6 +1169,26 @@ arithmetic and flex, are not read. The structure of a face is checked when
 it is read, and its 65,535 outlines by a test of the crate, not at each
 run.
 
+**Reading the emoji fonts.** An emoji is one character or a sequence: a
+keycap (`1️⃣`), a flag of two letters or of tags, an emoji and a skin tone,
+several joined by U+200D. The longest sequence is read by the rules of
+Unicode Technical Standard 51, version 18.0, then the ligatures of `GSUB`,
+its first lookup alone, give the one glyph of the whole. The fonts keep
+their outlines in `glyf`; those in colour are layers described by `COLR`
+version 1 and `CPAL`, of which are read the paints the font uses: layers,
+solid, linear and radial gradients, glyph, affine transform, translation,
+scale, and two composites, an opacity and the soft light of the
+flags. A test of the crate reads the 4012 painted glyphs and every outline.
+
+**Emoji, in colour or not.** U+FE0F after the first character of an emoji
+asks for its colours, U+FE0E for the ink of the text; without either, the
+drawing decides, in colour unless a source file says
+[`@emoji mono`](source-format.md#header). In the ink, some sequences are
+simpler: a skin tone does not show. Lato has 13 characters that Unicode
+calls emoji, `©`, `®`, `™`, `‼`, `↔`, `↕`, `↖`, `↗`, `↘`, `↙`, `▪`, `▫` and
+`☀`: they come from Lato, unless U+FE0F follows. Those the CJK font has come
+from the emoji fonts, and need no language.
+
 **Language.** One code point has several forms: of the 20,976 ideographs of
 the main block, 12,016 are not drawn alike in Japanese, Korean and both
 kinds of Chinese, nor are some marks of punctuation, `、` or `，`. No form
@@ -1151,12 +1202,14 @@ the quotation marks, the dash `—` or the middle dot of a Chinese text are
 as wide as Latin ones.
 
 **Width.** The width of a text on one line is the sum of the advances of
-its glyphs, in units of Lato (2000 to the em; one of the CJK font, 1000 to
-the em, counts for two), multiplied by the size and
-divided by 2000, rounded once, to the nearest, a half up, in hundredths of
-a pixel: `MEMBRE` at 13 px (`1300`) is 8570 units, `5571`. One
-character is one glyph: no kerning, no ligature, no mark placed by the
-font's layout tables. The ascent and the descent above and below the
+its glyphs, each a fraction of the em of its font — 2000 units for Lato,
+1000 for the CJK font, 1024 and 2048 for the emoji in colour and in the
+ink —, multiplied by the size and rounded once, to the nearest, a half up,
+in hundredths of a pixel: `MEMBRE` at 13 px (`1300`) is 8570 units of 2000,
+`5571`. An emoji is 1275 units of 1024 or 2600 of 2048, about a quarter
+wider than the em. One
+character is one glyph, an emoji aside: no kerning, no ligature, no mark
+placed by the font's layout tables. The ascent and the descent above and below the
 baseline are those of `hhea`, 1974 and 426 units; a few glyphs go past
 them, such as a capital with two stacked marks (`Ǻ`, near 2115 units).
 `Font::ink_ascent` and `Font::ink_descent` give how far the ink of the
@@ -1164,7 +1217,8 @@ characters drawn can go: 2126 units above the baseline and 515 below in
 the regular, 2156 and 540 in the bold. The CJK font changes neither the
 ascent nor the descent, which its ideographs keep to: a line has one height
 whatever it holds. Its tallest signs go further, 2646 units above and 1098
-below in the regular, 2662 and 1102 in the bold. A box sized from the ascent and
+below in the regular, 2662 and 1102 in the bold. The ink of the emoji stays
+within that of Lato. A box sized from the ascent and
 the descent keeps a margin of the difference at least.
 
 **Coverage.** A character is drawn when a font maps it and when it is neither a control character —
@@ -1174,15 +1228,23 @@ precomposed letter is written instead, `é` rather than `e` followed by
 U+0301. The voiced sound marks of kana and the conjoining letters of
 hangul (U+1100 to U+11FF and their extensions) are refused likewise, `が`
 and `한` being written as one character. Both weights draw the same
-characters: 2027 from Lato, 43,855 more from the CJK font. Every other character
+characters: 2027 from Lato, 1396 emoji of one character, 43,793 more from the
+CJK font. Every other character
 of a text to be drawn is refused, `FNT001`, at the line and column where
 it stands in the source file — in a string, after the escapes before it,
-counted as written. Emoji are left to a later stage. A build without the
+counted as written. A build without the
 CJK font refuses the characters of the CJK blocks with `FNT003`, whether a
-language is given or not. In a file, `FNT002` and `FNT003` are reported at
-the first character only.
+language is given or not.
 
-**Subset.** A drawing embeds only the glyphs it uses: `.notdef` first,
+The font in colour has the 3963 emoji Unicode 18.0 recommends; that in one
+ink lacks 265 of them, the most recent and some sequences. An emoji its font does not have is
+refused, `FNT004`, once, at its first character: it is neither drawn in
+pieces nor shown the other way. A build without the emoji fonts refuses
+them all with `FNT005`. In a file, `FNT002`, `FNT003` and `FNT005` are
+reported at the first character only.
+
+**Subset.** A drawing embeds only the glyphs it uses, the emoji aside, which
+are shapes in the SVG and in no font: `.notdef` first,
 then the glyphs of its characters and the components of composite
 glyphs, in the order of the font, numbered again. The subset keeps `OS/2`,
 `cmap` (one format 4 table), `glyf`, `head`, `hhea`, `hmtx`, `loca`,
@@ -1206,6 +1268,8 @@ every coordinate as released: no curve is converted.
 | FNT001 | Character of a text to be drawn that the embedded fonts do not draw: not mapped, a control character, or a combining mark |
 | FNT002 | Character that the CJK font draws, in a text whose language is not given |
 | FNT003 | Character of the CJK blocks, in a build without the CJK font |
+| FNT004 | Emoji, of one character or a sequence, that the font of its look, in colour or in the ink, does not have |
+| FNT005 | Emoji, in a build without the emoji fonts |
 
 ## Internal errors
 

@@ -9,7 +9,7 @@
 //! each where the drawing will write it, so that nothing is measured twice.
 
 use foregram_graph::{
-    Anchor, Diagnostic, Direction, Edge, Graph, Label, Lang, Node, Point, Pos, Size,
+    Anchor, Diagnostic, Direction, Edge, Graph, Label, Lang, Node, Point, Pos, Size, Writing,
 };
 use foregram_render::{Color, Font, Weight};
 
@@ -187,7 +187,10 @@ impl Measure {
         let width = match font.width(text, size) {
             Ok(width) => width,
             Err(_) => {
-                let refused = font.uncovered(text).into_iter().map(|u| u.diagnostic(pos));
+                let refused = font.uncovered(text).into_iter();
+                let refused: Vec<Diagnostic> = refused
+                    .map(|uncovered| font.refusal(text, uncovered, pos))
+                    .collect();
                 self.diags.extend(refused);
                 0
             }
@@ -262,9 +265,30 @@ impl Cdm {
         lang: Option<Lang>,
         look: &Look,
     ) -> Result<Drawing, Vec<Diagnostic>> {
+        let writing = Writing {
+            lang,
+            ..Writing::default()
+        };
+        self.lower_with(name, direction, writing, look)
+    }
+
+    /// Lowers a model whose texts are written as a file declares: in a
+    /// language, as [`Cdm::lower_in`] takes it, and with the emoji that no
+    /// selector follows measured in colour or in the ink. `writing` is what
+    /// `Document::writing` of the source format reads; the picture is then
+    /// written by `Picture::svg_with` or `Picture::png_with`, with the same.
+    /// An emoji the fonts do not have is refused (`FNT004`), and once, at
+    /// the first, in a build that does not hold them (`FNT005`).
+    pub fn lower_with(
+        &self,
+        name: &str,
+        direction: Option<Direction>,
+        writing: Writing,
+        look: &Look,
+    ) -> Result<Drawing, Vec<Diagnostic>> {
         let mut measure = Measure {
-            regular: Font::embedded_in(Weight::Regular, lang).map_err(|d| vec![d])?,
-            bold: Font::embedded_in(Weight::Bold, lang).map_err(|d| vec![d])?,
+            regular: Font::embedded_with(Weight::Regular, writing).map_err(|d| vec![d])?,
+            bold: Font::embedded_with(Weight::Bold, writing).map_err(|d| vec![d])?,
             diags: Vec::new(),
         };
 
@@ -385,7 +409,7 @@ impl Cdm {
 fn first_of_the_file(diags: &mut Vec<Diagnostic>) {
     let mut seen = Vec::new();
     diags.retain(|diag| {
-        let once = matches!(diag.code, "FNT002" | "FNT003");
+        let once = matches!(diag.code, "FNT002" | "FNT003" | "FNT005");
         let kept = !once || !seen.contains(&diag.code);
         seen.push(diag.code);
         kept

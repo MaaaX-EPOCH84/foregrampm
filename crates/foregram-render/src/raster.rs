@@ -8,22 +8,24 @@
 //! non-zero winding rule, with anti-aliasing: each pixel row is swept in
 //! [`SUB`] sub-scanlines, and on each one the horizontal coverage is exact, to
 //! the [`UNIT`]th of a pixel. Integers only, fixed rounding: the same scene
-//! gives the same pixels everywhere.
+//! gives the same pixels everywhere. An emoji in colour is drawn apart, on a
+//! tile of its own: see `tile.rs`.
 
 use std::collections::BTreeMap;
 
 use foregram_graph::{CURVE_STEPS, Diagnostic, Message, Point, Pos, Rect, polyline};
 
 use crate::cff::{self, Dot, Step};
-use crate::font::{Contour, Font, Outline, Weight};
+use crate::font::{Contour, EM, Font, Outline, Weight};
 use crate::picture::{Color, Paint, Picture};
 use crate::scene::{Class, Scene, Shape, Style, Text, div_round, isqrt};
+use crate::tile::{self, Place, WHOLE, Window};
 use crate::{PIXELS_MAX, SCALE_MAX};
 
 /// Sub-scanlines per pixel row.
-const SUB: i64 = 16;
+pub(crate) const SUB: i64 = 16;
 /// Units per pixel in image coordinates.
-const UNIT: i64 = 256;
+pub(crate) const UNIT: i64 = 256;
 
 /// Rasterises the scene and encodes it as PNG, in greyscale, at `scale`
 /// image pixels per drawing pixel. The texts' fonts, `fonts`, are read and
@@ -184,6 +186,10 @@ impl Canvas<1> {
                 // fallback: the fonts were read for the weights of the drawn texts
                 if let Some(font) = fonts.get(&text.weight) {
                     self.fill(&glyphs(font, text), [style.ink]);
+                    // The grey of a colour: its luma, by the weights of BT.601.
+                    self.emoji(font, text, |[red, green, blue]| {
+                        [(299 * red + 587 * green + 114 * blue) / 1000]
+                    });
                 }
             }
             // A class on a shape it does not take: nothing to draw.
@@ -207,6 +213,7 @@ impl Canvas<3> {
                     (text.drawn(), fonts.get(&text.weight), paint.fill)
                 {
                     self.fill(&glyphs(font, text), channels(fill));
+                    self.emoji(font, text, |color| color);
                 }
                 return;
             }
@@ -230,107 +237,165 @@ impl<const N: usize> Canvas<N> {
     /// contour is first oriented the same way, except a hole, already
     /// oriented the opposite way by whoever built it.
     fn fill(&mut self, contours: &[Vec<Point>], ink: [u8; N]) {
-        let mut sides: Vec<Side> = Vec::new();
-        for contour in contours {
-            let device: Vec<(i64, i64)> = contour.iter().map(|p| self.device(*p)).collect();
-            for (i, &(x0, y0)) in device.iter().enumerate() {
-                let (x1, y1) = device[(i + 1) % device.len()];
-                if y0 == y1 {
-                    continue;
-                }
-                sides.push(if y0 < y1 {
-                    Side {
-                        x0,
-                        y0,
-                        x1,
-                        y1,
-                        winding: 1,
-                    }
-                } else {
-                    Side {
-                        x0: x1,
-                        y0: y1,
-                        x1: x0,
-                        y1: y0,
-                        winding: -1,
-                    }
-                });
-            }
-        }
-        if sides.is_empty() {
-            return;
-        }
-        sides.sort_by_key(|s| s.y0);
-        let top = sides[0].y0.max(0);
-        // fallback: no side means nothing to fill, caught by `bottom <= top`
-        let bottom = sides
+        let device: Vec<Vec<(i64, i64)>> = contours
             .iter()
-            .map(|s| s.y1)
-            .max()
-            .unwrap_or(0)
-            .min(self.height * UNIT);
-        if bottom <= top {
-            return;
-        }
-        // fallback: the width is bounded by DRW002
-        let row_width = usize::try_from(self.width).unwrap_or(0);
-        let mut cover = vec![0i64; row_width + 1];
-        let mut active: Vec<usize> = Vec::new();
-        let mut crossings: Vec<(i64, i64)> = Vec::new();
-        let mut next = 0;
-        for row in top.div_euclid(UNIT)..=(bottom - 1).div_euclid(UNIT) {
-            cover.fill(0);
-            let mut touched = false;
-            for s in 0..SUB {
-                let ys = row * UNIT + (2 * s + 1) * (UNIT / (2 * SUB));
-                while next < sides.len() && sides[next].y0 <= ys {
-                    active.push(next);
-                    next += 1;
-                }
-                active.retain(|&i| sides[i].y1 > ys);
-                crossings.clear();
-                for &i in &active {
-                    let side = &sides[i];
-                    let x = side.x0
-                        + div_round(
-                            i128::from(ys - side.y0) * i128::from(side.x1 - side.x0),
-                            i128::from(side.y1 - side.y0),
-                        );
-                    crossings.push((x, side.winding));
-                }
-                crossings.sort_unstable();
-                let mut winding = 0;
-                let mut start = 0;
-                for &(x, w) in &crossings {
-                    if winding == 0 {
-                        start = x;
-                    }
-                    winding += w;
-                    if winding == 0 {
-                        touched |= span(&mut cover, start, x, self.width);
-                    }
-                }
-            }
-            if !touched {
-                continue;
-            }
+            .map(|contour| contour.iter().map(|p| self.device(*p)).collect())
+            .collect();
+        let pixels = &mut self.pixels;
+        sweep(&device, self.width, self.height, |row, cover| {
             // fallback: the size is bounded by DRW002
             let Ok(row_start) = usize::try_from(row * self.width) else {
-                continue;
+                return;
             };
-            for (px, &c) in cover[..row_width].iter().enumerate() {
+            for (px, &c) in cover.iter().enumerate() {
                 if c == 0 {
                     continue;
                 }
                 let alpha = div_round(i128::from(c) * 255, i128::from(UNIT * SUB)).min(255);
                 let at = (row_start + px) * N;
-                for (dst, ink) in self.pixels[at..at + N].iter_mut().zip(ink) {
+                for (dst, ink) in pixels[at..at + N].iter_mut().zip(ink) {
                     let d = i64::from(*dst);
                     let v = d + div_round(i128::from(i64::from(ink) - d) * i128::from(alpha), 255);
                     // fallback: clamped to a byte just before
                     *dst = u8::try_from(v.clamp(0, 255)).unwrap_or(0);
                 }
             }
+        });
+    }
+
+    /// Lays the emoji in colour of a text over the image, each where the pen
+    /// stands; `channels` brings a colour to those of the image.
+    fn emoji(&mut self, font: &Font, text: &Text, channels: fn([i64; 3]) -> [i64; N]) {
+        // fallback: the characters were checked with the fonts
+        let pens = font.pens(&text.text).unwrap_or_default();
+        for (pen, piece) in pens {
+            let Outline::Layers(parts, units) = font.drawn(piece.glyph) else {
+                continue;
+            };
+            // Hundredths of a pixel times the em, then times the scale.
+            let (em, scale) = (i128::from(EM), i128::from(self.scale));
+            let size = i128::from(text.size);
+            let start = i128::from(text.origin.x - self.origin.x) * em + i128::from(pen) * size;
+            let place = Place {
+                x0: start * scale,
+                y0: i128::from(text.origin.y - self.origin.y) * em * scale,
+                unit: em / i128::from(units) * size * scale,
+                den: 100 * em,
+            };
+            let window = Window::around(&parts, &place, self.width, self.height);
+            let tile = tile::draw(&parts, &place, &window);
+            for (pixel, at) in tile.into_iter().zip(0..) {
+                let [red, green, blue, alpha] = pixel;
+                if alpha == 0 {
+                    continue;
+                }
+                let (x, y) = (at % window.width, at / window.width);
+                let at = (window.top + y) * self.width + window.left + x;
+                // fallback: the window is part of the image, bounded by DRW002
+                let at = usize::try_from(at).unwrap_or(0) * N;
+                let over = channels([red, green, blue]);
+                for (dst, over) in self.pixels[at..at + N].iter_mut().zip(over) {
+                    let under = i128::from(*dst) * i128::from(WHOLE - alpha);
+                    let v = div_round(i128::from(over) * 255 + under, i128::from(WHOLE));
+                    // fallback: clamped to a byte just before
+                    *dst = u8::try_from(v.clamp(0, 255)).unwrap_or(0);
+                }
+            }
+        }
+    }
+}
+
+/// Sweeps the union of polygons, given in [`UNIT`]ths of a pixel, over an
+/// image: calls `paint` with each row they touch and the coverage of its
+/// pixels, from 0 to `UNIT · SUB`.
+pub(crate) fn sweep(
+    contours: &[Vec<(i64, i64)>],
+    width: i64,
+    height: i64,
+    mut paint: impl FnMut(i64, &[i64]),
+) {
+    let mut sides: Vec<Side> = Vec::new();
+    for device in contours {
+        for (i, &(x0, y0)) in device.iter().enumerate() {
+            let (x1, y1) = device[(i + 1) % device.len()];
+            if y0 == y1 {
+                continue;
+            }
+            sides.push(if y0 < y1 {
+                Side {
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    winding: 1,
+                }
+            } else {
+                Side {
+                    x0: x1,
+                    y0: y1,
+                    x1: x0,
+                    y1: y0,
+                    winding: -1,
+                }
+            });
+        }
+    }
+    if sides.is_empty() {
+        return;
+    }
+    sides.sort_by_key(|s| s.y0);
+    let top = sides[0].y0.max(0);
+    // fallback: no side means nothing to fill, caught by `bottom <= top`
+    let bottom = sides
+        .iter()
+        .map(|s| s.y1)
+        .max()
+        .unwrap_or(0)
+        .min(height * UNIT);
+    if bottom <= top {
+        return;
+    }
+    // fallback: the width is bounded by DRW002
+    let row_width = usize::try_from(width).unwrap_or(0);
+    let mut cover = vec![0i64; row_width + 1];
+    let mut active: Vec<usize> = Vec::new();
+    let mut crossings: Vec<(i64, i64)> = Vec::new();
+    let mut next = 0;
+    for row in top.div_euclid(UNIT)..=(bottom - 1).div_euclid(UNIT) {
+        cover.fill(0);
+        let mut touched = false;
+        for s in 0..SUB {
+            let ys = row * UNIT + (2 * s + 1) * (UNIT / (2 * SUB));
+            while next < sides.len() && sides[next].y0 <= ys {
+                active.push(next);
+                next += 1;
+            }
+            active.retain(|&i| sides[i].y1 > ys);
+            crossings.clear();
+            for &i in &active {
+                let side = &sides[i];
+                let x = side.x0
+                    + div_round(
+                        i128::from(ys - side.y0) * i128::from(side.x1 - side.x0),
+                        i128::from(side.y1 - side.y0),
+                    );
+                crossings.push((x, side.winding));
+            }
+            crossings.sort_unstable();
+            let mut winding = 0;
+            let mut start = 0;
+            for &(x, w) in &crossings {
+                if winding == 0 {
+                    start = x;
+                }
+                winding += w;
+                if winding == 0 {
+                    touched |= span(&mut cover, start, x, width);
+                }
+            }
+        }
+        if touched {
+            paint(row, &cover[..row_width]);
         }
     }
 }
@@ -362,36 +427,38 @@ fn span(cover: &mut [i64], xa: i64, xb: i64, width: i64) -> bool {
 /// each glyph set at its pen position on the baseline, each arc
 /// cut into [`CURVE_STEPS`] straight steps, every point rounded once, from
 /// font units, to the nearest hundredth. All the glyphs fill as one shape, by
-/// the non-zero winding rule, as both formats of outlines ask.
+/// the non-zero winding rule, as both formats of outlines ask. The emoji in
+/// colour are left out.
 fn glyphs(font: &Font, text: &Text) -> Vec<Vec<Point>> {
     // fallback: the characters were checked with the fonts
     let Ok(pens) = font.pens(&text.text) else {
         return Vec::new();
     };
-    let em = i128::from(font.units_per_em());
+    let em = i128::from(EM);
     let size = i128::from(text.size);
     let mut out = Vec::new();
-    for (pen, glyph) in pens {
+    for (pen, piece) in pens {
         // The polygons of the glyph, in units of its font times `times`: the
         // weights of a step of an arc, and the halves of the implied
         // on-curve points, stay exact until the one rounding.
-        let (polygons, units, times): (Vec<Vec<(i128, i128)>>, i128, i128) = match font.drawn(glyph)
-        {
-            Outline::Quadratic(contours) => (
-                contours.iter().map(flatten).collect(),
-                em,
-                2 * i128::from(CURVE_STEPS * CURVE_STEPS),
-            ),
-            Outline::Cubic(path, units) => (
-                flatten_cubic(&path),
-                i128::from(units),
-                i128::from(CURVE_STEPS * CURVE_STEPS * CURVE_STEPS * cff::ONE),
-            ),
+        let mut times = i128::from(CURVE_STEPS * CURVE_STEPS * CURVE_STEPS * cff::ONE);
+        let (polygons, units): (Vec<Vec<(i128, i128)>>, i64) = match font.drawn(piece.glyph) {
+            Outline::Quadratic(contours, units) => {
+                let mut polygons = Vec::with_capacity(contours.len());
+                for contour in &contours {
+                    let (polygon, k) = flatten(contour);
+                    times = k;
+                    polygons.push(polygon);
+                }
+                (polygons, units)
+            }
+            Outline::Cubic(path, units) => (flatten_cubic(&path), units),
+            Outline::Layers(..) => continue,
         };
-        // The pen is in units of the first font, whose em is a multiple of
-        // the other's.
+        // The pen is in the units the fonts are measured in together, whose
+        // em is a multiple of that of each.
         let pen = i128::from(pen) * times;
-        let scale = em / units;
+        let scale = em / i128::from(units);
         for polygon in polygons {
             if polygon.len() < 3 {
                 continue;
@@ -449,12 +516,13 @@ fn flatten_cubic(path: &[Step]) -> Vec<Vec<(i128, i128)>> {
     out
 }
 
-/// A quadratic contour as a polygon, in font units times 2 · STEPS²: two
-/// points off the curve in a row imply one on it, halfway; each arc from an
-/// on-curve point through an off-curve one is cut into [`CURVE_STEPS`]
-/// steps.
-fn flatten(contour: &Contour) -> Vec<(i128, i128)> {
+/// A quadratic contour as a polygon, in font units times the factor beside
+/// it, 2 · STEPS²: two points off the curve in a row imply one on it,
+/// halfway; each arc from an on-curve point through an off-curve one is cut
+/// into [`CURVE_STEPS`] steps.
+pub(crate) fn flatten(contour: &Contour) -> (Vec<(i128, i128)>, i128) {
     let steps = i128::from(CURVE_STEPS);
+    let times = 2 * steps * steps;
     // Every point doubled, so that an implied point is exact.
     let mut points: Vec<(i128, i128, bool)> = Vec::new();
     for (i, &(x, y, on)) in contour.iter().enumerate() {
@@ -473,7 +541,7 @@ fn flatten(contour: &Contour) -> Vec<(i128, i128)> {
     // ones are added, unless it has a single point off the curve.
     // fallback: a lone point off the curve encloses nothing to fill
     let Some(first) = points.iter().position(|p| p.2) else {
-        return Vec::new();
+        return (Vec::new(), times);
     };
     points.rotate_left(first);
     let mut out = Vec::new();
@@ -494,7 +562,7 @@ fn flatten(contour: &Contour) -> Vec<(i128, i128)> {
         }
         i += 2;
     }
-    out
+    (out, times)
 }
 
 /// The four corners of a rectangle, clockwise on screen (the y axis pointing
@@ -813,7 +881,7 @@ mod tests {
             .iter()
             .map(|&(x, y)| (x * k, y * k))
             .collect();
-        assert_eq!(flatten(&square), expected);
+        assert_eq!(flatten(&square), (expected, k));
     }
 
     #[test]
@@ -821,7 +889,7 @@ mod tests {
         let k = 2 * i128::from(CURVE_STEPS * CURVE_STEPS);
         // One arc from (0, 0) through (10, 10) to (20, 0), then back along
         // the baseline: the start, the steps of the arc, the end.
-        let arc = flatten(&vec![(0, 0, true), (10, 10, false), (20, 0, true)]);
+        let (arc, _) = flatten(&vec![(0, 0, true), (10, 10, false), (20, 0, true)]);
         assert_eq!(arc.len(), 1 + 15 + 1);
         assert_eq!(arc[0], (0, 0));
         assert_eq!(arc[16], (20 * k, 0));
@@ -829,10 +897,10 @@ mod tests {
         assert_eq!(arc[8], (10 * k, 5 * k));
         // Two points off the curve, with the start on it: the one implied
         // halfway between them, (5, 10), lies on the polygon.
-        let two = flatten(&vec![(0, 0, true), (0, 10, false), (10, 10, false)]);
+        let (two, _) = flatten(&vec![(0, 0, true), (0, 10, false), (10, 10, false)]);
         assert!(two.contains(&(5 * k, 10 * k)));
         // A contour with no point on the curve starts on an implied one.
-        let round = flatten(&vec![
+        let (round, _) = flatten(&vec![
             (0, 0, false),
             (10, 0, false),
             (10, 10, false),

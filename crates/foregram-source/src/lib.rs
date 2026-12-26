@@ -42,9 +42,11 @@
 //!   or every refusal of the file, never a partial document;
 //!   `Document::to_text`, the canonical form; the limit [`NESTING_MAX`].
 //! - **Judged directives**: `Document::notation`, among [`NOTATIONS`],
-//!   `Document::direction` and `Document::lang`, a `Direction` and a `Lang`
-//!   of `foregram-graph`: the three directives whose value the format owns. `Document::require_notation`
-//!   refuses a document to draw that declares no notation.
+//!   `Document::direction`, `Document::lang` and `Document::emoji`, a
+//!   `Direction`, a `Lang` and an `Emoji` of `foregram-graph`: the four
+//!   directives whose value the format owns. `Document::writing` gives the
+//!   last two together; `Document::require_notation` refuses a document to
+//!   draw that declares no notation.
 //! - **Identifiers**: [`Index`], built over a document, which finds an
 //!   element by identifier or resolves a value into one.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of

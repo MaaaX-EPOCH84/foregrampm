@@ -13,10 +13,12 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# On by default: the command draws Chinese, Japanese and Korean texts. Built
-# without, it is 40 MB smaller and refuses them.
-default = ["cjk"]
+# On by default: the command draws Chinese, Japanese and Korean texts, and the
+# emoji. Built without `cjk` it is 40 MB smaller, without `emoji` 7 MB, and it
+# refuses those texts.
+default = ["cjk", "emoji"]
 cjk = ["foregram-merise/cjk", "foregram-render/cjk"]
+emoji = ["foregram-merise/emoji", "foregram-render/emoji"]
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }

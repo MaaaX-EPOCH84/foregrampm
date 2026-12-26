@@ -87,7 +87,9 @@ a first simple one, are beside them under
 
 Chinese, Japanese and Korean texts are drawn with a font of 40 MB, compiled
 in by default; a file that holds some declares its language, `@lang ja` for
-instance. Without them, the command is much smaller:
+instance. Emoji are drawn too, in colour, or in the ink of the text with
+`@emoji mono`, from 7 MB of fonts. Without them all, the command is much
+smaller:
 
 ```
 cargo build --release -p foregram --no-default-features
@@ -100,7 +102,8 @@ feature: `foregram-graph` (graph, layout, strict JSON reader, validation,
 canonical form, metrics), `foregram-render` (SVG, and PNG behind the `png`
 feature, in the neutral grey look or in the colours of a notation; the
 embedded fonts, Lato 2.015 and, behind the `cjk` feature, Noto Sans CJK
-2.004, for the width of a text, the characters they
+2.004, behind the `emoji` one, Noto Color Emoji 2.057 and Noto Emoji 3.002,
+for the width of a text, the characters they
 draw, the subsets an SVG embeds and the outlines a PNG fills),
 `foregram-source` (reader of the source format, lookup by identifier,
 canonical form), `foregram-merise` (the Merise notation, from a source
@@ -124,7 +127,7 @@ cargo run -p foregram-layout --example place > fork.layout.json
 ## WebAssembly
 
 `scripts/wasm.sh` checks that `foregram-graph`, `foregram-render` (without
-the `png` and `cjk` features), `foregram-source`, `foregram-merise` and
+the `png`, `cjk` and `emoji` features), `foregram-source`, `foregram-merise` and
 `foregram-layout` build for `wasm32-unknown-unknown`
 with no special flag. Only the build is held: nothing is run and no web API
 is exposed. The target is not installed by the script; if it is missing the
@@ -155,9 +158,12 @@ GPL v3 or later — see [LICENSE](LICENSE).
 
 The embedded fonts, under `crates/foregram-render/fonts/`, are under the SIL
 Open Font License 1.1: Lato 2.015 by Łukasz Dziedzic, with the Reserved Font
-Name "Lato" — see [OFL.txt](crates/foregram-render/fonts/OFL.txt) —, and Noto
+Name "Lato" — see [OFL.txt](crates/foregram-render/fonts/OFL.txt) —, Noto
 Sans CJK 2.004 by Adobe — see
-[OFL-NotoSansCJK.txt](crates/foregram-render/fonts/OFL-NotoSansCJK.txt).
+[OFL-NotoSansCJK.txt](crates/foregram-render/fonts/OFL-NotoSansCJK.txt) —,
+and Noto Color Emoji 2.057 and Noto Emoji 3.002 by Google — see
+[OFL-NotoColorEmoji.txt](crates/foregram-render/fonts/OFL-NotoColorEmoji.txt)
+and [OFL-NotoEmoji.txt](crates/foregram-render/fonts/OFL-NotoEmoji.txt).
 Noto is a trademark of Google Inc.
 
 Maxime MARCONATO (MaaaX / EPOCH84)

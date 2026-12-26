@@ -357,7 +357,7 @@ file, read from the standard input:
 
 Every text the drawing will show — the label of an entity or an
 association, and each property — is also checked against the embedded
-fonts, Lato and a CJK font, described with the
+fonts, Lato, a CJK font and those of the emoji, described with the
 [rendering](exchange-format.md#embedded-fonts).
 Identifiers, link targets and cardinalities are ASCII by their own rules.
 A character the fonts do not draw is refused with `FNT001`, at the
@@ -365,13 +365,14 @@ column where it stands, the escapes of a string counted as written; a
 combining mark is refused too, the precomposed letter being the way to
 write it. A character that takes the CJK font, in a file that declares no
 `@lang`, is refused with `FNT002`: the first of the file alone, one
-directive answering for all of them. These refusals come with those of
+directive answering for all of them. An emoji its font does not have is
+refused with `FNT004`, at the first of its characters. These refusals come with those of
 the notation, in the order of the file. For a file `font.fg`:
 
 ```
 @notation merise
 
-entity CLIENT "Client 客户 😀" {
+entity CLIENT "Client 客户 ก" {
   #numéro
   "pre\u{301}nom"
 }
@@ -379,7 +380,7 @@ entity CLIENT "Client 客户 😀" {
 
 ```
 font.fg:3:23: error[FNT002]: character U+5BA2 takes the CJK font, whose forms depend on the language: `@lang` declares one of `ja`, `zh-Hans`, `zh-Hant`, `ko`
-font.fg:3:26: error[FNT001]: character U+1F600 is not in the embedded fonts
+font.fg:3:26: error[FNT001]: character U+0E01 is not in the embedded fonts
 font.fg:5:7: error[FNT001]: combining mark U+0301 cannot be placed without shaping: write the precomposed character
 font.fg: refused (3 errors)
 ```
@@ -493,7 +494,7 @@ characters — or two that make the identifier of an edge longer — and a
 box larger than its coordinates allow are refused with the code of the
 exchange format, `SCH007` or `SCH008`, at the element or the link. A
 character the fonts do not draw is refused with the codes of `check`,
-`FNT001` to `FNT003`, but at the element for a name and at the property, the lowering
+`FNT001` to `FNT005`, but at the element for a name and at the property, the lowering
 having the model and no longer the file.
 
 ## Drawing
@@ -599,7 +600,33 @@ association ORDER "注文する" {
 ```
 
 Identifiers stay ASCII; the labels and the properties are what the drawing
-shows.
+shows. They may hold emoji, which are drawn in colour:
+
+```
+@notation merise
+
+entity CLIENT "Client 🧑" {
+  #id_client
+  nom
+  "pays 🇫🇷"
+}
+
+association RECOIT "reçoit 🚚 par" {
+  "signé ✍🏽"
+  CLIENT 0,n
+  COLIS 1,1
+}
+
+entity COLIS "Colis 📦" {
+  #numero
+  poids
+  "fragile ⚠️"
+  "dépôt © 1️⃣"
+}
+```
+
+With `@emoji mono` in the header, they take the ink of the text around them,
+all but `⚠️` and `1️⃣`, which ask for their colours by U+FE0F.
 
 A file that declares no notation is refused, though `check` finds it well
 formed: nothing says how to draw it. For a file `plain.fg` that holds
@@ -615,8 +642,8 @@ codes are those of `check`, 2 also when the image cannot be written, and 3
 on an [internal error](exchange-format.md#internal-errors). Under `--json`,
 the result is an object of kind `rendered`, whose key is `cli.drawn`.
 
-The same file gives the same bytes, on every machine. The four models below
-and the one in Japanese above are held so, as SVG, in
+The same file gives the same bytes, on every machine. The four models below,
+the one in Japanese and the one with emoji above are held so, as SVG, in
 `crates/foregram/tests/drawn/`: they change with the look, and with the
 layout engine.
 

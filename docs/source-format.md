@@ -102,9 +102,9 @@ a whole declares.
 ```
 
 A directive is `@`, a key, then zero or more values. In this version of
-the format every value is opaque but three: the format keeps the words and
+the format every value is opaque but four: the format keeps the words and
 strings with their positions and interprets none of them, except the
-values of `@notation`, `@direction` and `@lang`.
+values of `@notation`, `@direction`, `@lang` and `@emoji`.
 
 `@notation` picks the rules the content lines are read by. It must be
 one value naming a notation the format knows — `merise` only in this
@@ -130,6 +130,14 @@ file with no `@lang` is well formed, and none is supposed: a character
 that takes the CJK font is then refused where the texts are checked, see
 [Embedded fonts](exchange-format.md#embedded-fonts). In a file without
 such a character the directive is allowed and changes nothing.
+
+`@emoji` says how the emoji of the drawing are shown, whatever the
+notation: `color`, in their colours, or `mono`, in the ink of the text
+around them. It must be one of the two, otherwise the file is refused with
+`SRC020`. A file with no `@emoji` shows them in colour. An emoji followed by
+a selector of its own, U+FE0F for the colours or U+FE0E for the ink, keeps
+to it; what each font has is said under
+[Embedded fonts](exchange-format.md#embedded-fonts).
 
 The layout and the renderer will read the other directives that pin a
 drawing — window, ratio — when they exist. A directive after the first
@@ -451,6 +459,7 @@ numbers:
 | SRC017 | a `@direction` that does not name one direction: an unknown word, no word, or more than one |
 | SRC018 | a file to draw with no `@notation`, at the start of the file — produced by `foregram draw`, never by `check` |
 | SRC019 | a `@lang` that does not name one language: an unknown word, no word, or more than one |
+| SRC020 | an `@emoji` that does not name one way to show them: an unknown word, no word, or more than one |
 
 The codes are reserved here and produced by the reader, `SRC015` by its
 lookup and `SRC018` when the document is to be drawn; the
@@ -965,4 +974,20 @@ entity A {
 ```
 refuse-SRC019.fg:2:7: error[SRC019]: unknown language `zh`: the languages are `ja`, `zh-Hans`, `zh-Hant`, `ko`
 refuse-SRC019.fg: refused (1 error)
+```
+
+`refuse-SRC020.fg` — a way to show the emoji the format does not know:
+
+```
+@notation merise
+@emoji black
+
+entity A {
+  #id
+}
+```
+
+```
+refuse-SRC020.fg:2:8: error[SRC020]: unknown way to show the emoji `black`: the ways are `color`, `mono`
+refuse-SRC020.fg: refused (1 error)
 ```

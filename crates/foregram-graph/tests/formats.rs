@@ -606,7 +606,7 @@ fn the_documentation_lists_every_code_and_no_other() {
     // code of the source format listed here would be one too many.
     let documented = codes_in(&table_rows(&doc()), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 94);
+    assert_eq!(produced.len(), 96);
 
     // Each refusal the code can utter is provoked by at least one test:
     // those of this file, and those that follow the code in json.rs, in the
@@ -648,7 +648,7 @@ fn the_source_format_documentation_lists_every_code_and_no_other() {
     let produced = codes_in(&keys.join("\n"), false, SOURCE);
     let documented = codes_in(&table_rows(&doc_named("source-format.md")), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 19);
+    assert_eq!(produced.len(), 20);
 
     // Each one is provoked by at least one test of the source crate.
     let mut tests = String::new();

@@ -7,7 +7,7 @@
 
 #[cfg(feature = "cjk")]
 use foregram_graph::Lang;
-use foregram_graph::{Anchor, Catalog, Diagnostic, Direction, Graph, Point, Pos};
+use foregram_graph::{Anchor, Catalog, Diagnostic, Direction, Emoji, Graph, Point, Pos, Writing};
 use foregram_merise::{Cdm, Drawing, Line, Look, TextBox};
 use foregram_render::{Color, Font, Weight};
 use foregram_source::Document;
@@ -652,6 +652,37 @@ fn a_model_in_a_language_is_measured_with_its_font() {
         assert_eq!(sizes(&lower_in(Some(lang)).unwrap()), sizes(&drawing));
     }
     assert_eq!(lower_in(None).unwrap_err()[0].code, "FNT002");
+}
+
+#[test]
+fn a_model_with_emoji_is_measured_as_it_shows_them() {
+    let look = Look::default();
+    let text = format!("{HEAD}entity A \"Vol 🚀\" {{\n  #id\n  \"état 🫩\"\n  \"à 🇫🇷\"\n}}\n");
+    let document = Document::parse(text.as_bytes()).unwrap();
+    let cdm = Cdm::read(&document).unwrap();
+    let lower_with = |emoji| {
+        let writing = Writing { lang: None, emoji };
+        cdm.lower_with("g", None, writing, &look)
+    };
+    if !cfg!(feature = "emoji") {
+        // A build without the fonts says so once, at the first.
+        for emoji in Emoji::ALL {
+            let diags = lower_with(emoji).unwrap_err();
+            let places: Vec<_> = diags.iter().map(|d| (d.code, d.pos.line)).collect();
+            assert_eq!(places, [("FNT005", 2)]);
+        }
+        return;
+    }
+    let drawing = lower_with(Emoji::Color).unwrap();
+    let bold = Font::embedded(Weight::Bold).unwrap();
+    let title = bold.width("Vol 🚀", look.title_size).unwrap();
+    assert_eq!(drawing.boxes[0].title.width, title);
+    assert_eq!(sizes(&drawing), sizes(&lower(&text)));
+    // One of them has no form in the ink: refused at its property.
+    let diags = lower_with(Emoji::Mono).unwrap_err();
+    assert_eq!(diags.len(), 1);
+    assert_eq!((diags[0].code, diags[0].pos.line), ("FNT004", 4));
+    assert!(diags[0].text().starts_with("the monochrome emoji font "));
 }
 
 #[test]

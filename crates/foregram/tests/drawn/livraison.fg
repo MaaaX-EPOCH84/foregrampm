@@ -1,0 +1,20 @@
+@notation merise
+
+entity CLIENT "Client 🧑" {
+  #id_client
+  nom
+  "pays 🇫🇷"
+}
+
+association RECOIT "reçoit 🚚 par" {
+  "signé ✍🏽"
+  CLIENT 0,n
+  COLIS 1,1
+}
+
+entity COLIS "Colis 📦" {
+  #numero
+  poids
+  "fragile ⚠️"
+  "dépôt © 1️⃣"
+}

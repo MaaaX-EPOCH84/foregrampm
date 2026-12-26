@@ -1,4 +1,4 @@
-// ForegramPM — the language of a drawing's CJK texts.
+// ForegramPM — how the texts of a drawing are written: the language, the emoji.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -32,4 +32,40 @@ impl Lang {
             Lang::Ko => "ko",
         }
     }
+}
+
+/// How a drawing shows an emoji whose text does not say it by a selector,
+/// U+FE0F for the colours or U+FE0E for the ink.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Emoji {
+    /// In its own colours.
+    #[default]
+    Color,
+    /// In the ink of the text around it.
+    Mono,
+}
+
+impl Emoji {
+    /// Both, in the order the messages list them.
+    pub const ALL: [Emoji; 2] = [Emoji::Color, Emoji::Mono];
+
+    /// The word the source format writes.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Emoji::Color => "color",
+            Emoji::Mono => "mono",
+        }
+    }
+}
+
+/// What a file declares about all its texts, and the characters alone do
+/// not say. The default is what a file that declares nothing gets: no
+/// language, emoji in colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Writing {
+    /// The language of the CJK texts; none refuses a character that needs
+    /// one.
+    pub lang: Option<Lang>,
+    /// How an emoji without a selector is shown.
+    pub emoji: Emoji,
 }

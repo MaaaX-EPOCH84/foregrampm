@@ -73,8 +73,8 @@ fonts() {
   (cd crates/foregram-render/fonts && sha256sum --check --quiet --strict SHA256SUMS)
 }
 
-# The crates that draw, built without the CJK font: the workspace always
-# turns it on, the command needing it by default.
+# The crates that draw, built without the CJK and emoji fonts: the workspace
+# always turns them on, the command needing them by default.
 drawing=(--no-default-features -p foregram -p foregram-merise -p foregram-render)
 
 run "rustfmt" cargo fmt --check
@@ -82,8 +82,8 @@ run "clippy" cargo clippy --workspace --all-targets -- -D warnings
 run "clippy, all features" cargo clippy --workspace --all-targets --all-features -- -D warnings
 run "tests" cargo test --workspace
 run "tests, all features" cargo test --workspace --all-features
-run "clippy, no CJK font" cargo clippy "${drawing[@]}" --all-targets -- -D warnings
-run "tests, no CJK font" cargo test "${drawing[@]}"
+run "clippy, Lato alone" cargo clippy "${drawing[@]}" --all-targets -- -D warnings
+run "tests, Lato alone" cargo test "${drawing[@]}"
 run "clippy, bare renderer" cargo clippy -p foregram-render -- -D warnings
 run "shellcheck" shell_scripts
 run "webassembly" scripts/wasm.sh

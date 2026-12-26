@@ -1,0 +1,6 @@
+@notation merise
+@emoji black
+
+entity A {
+  #id
+}

@@ -37,8 +37,9 @@
 //! - **Measuring**: [`Metrics`], [`CURVE_STEPS`], and the two helpers the
 //!   renderer shares with the metrics, [`polyline`] and [`extent`], so that
 //!   a drawing shows exactly what was measured.
-//! - **Language**: [`Lang`], which the source format declares and the
-//!   renderer picks its CJK forms by; the exchange format carries none.
+//! - **Writing**: [`Lang`], which the source format declares and the
+//!   renderer picks its CJK forms by, [`Emoji`], how it shows the emoji, and
+//!   [`Writing`], both together; the exchange format carries none.
 //! - **Refusals**: [`Diagnostic`], [`Pos`], [`file_report`]; [`Message`],
 //!   [`Arg`], [`Catalog`].
 //! - **JSON**: the [`json`] module, the strict reader the formats are built
@@ -60,7 +61,7 @@ pub use diag::{Diagnostic, Pos, file_report};
 pub use graph::{
     Anchor, Direction, Edge, GRAPH_FORMAT, Graph, Label, Node, Point, Port, Rect, Side, Size,
 };
-pub use lang::Lang;
+pub use lang::{Emoji, Lang, Writing};
 pub use layout::{EdgePlace, Engine, LAYOUT_FORMAT, Layout, NodePlace, PortPlace, Segment};
 pub use metrics::{CURVE_STEPS, Metrics, extent, polyline};
 pub use msg::{Arg, Catalog, Message};

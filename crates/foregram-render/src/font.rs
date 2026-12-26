@@ -1,4 +1,4 @@
-// ForegramPM — the embedded fonts: Lato 2.015, read and subset here, completed by the CJK font.
+// ForegramPM — the embedded fonts: Lato 2.015, read and subset here, completed by the CJK and emoji fonts.
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -9,18 +9,24 @@
 //!
 //! One character is one glyph: no ligature, no kerning, no mark placed by
 //! the font's layout tables. A combining mark is therefore refused, like a
-//! character the font does not map.
+//! character the font does not map. An emoji alone may take several
+//! characters: see `emoji.rs`, which holds its fonts.
 //!
-//! A drawing that declares a language takes from the CJK font of `cjk.rs`
-//! the characters Lato does not have, and those only.
+//! Lato comes first: an emoji it has, `©` or `↔`, is its own unless a
+//! selector asks for the colours. The other emoji come from their fonts, and
+//! a drawing that declares a language takes from the CJK font of `cjk.rs`
+//! the characters left.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foregram_graph::{Diagnostic, Lang, Message, Pos};
+use foregram_graph::{Diagnostic, Emoji, Lang, Message, Pos, Writing};
 
 #[cfg(feature = "png")]
 use crate::cff::Path;
 use crate::cjk::{self, Face, Missing};
+#[cfg(feature = "png")]
+use crate::emoji::Part;
+use crate::emoji::{self, Faces};
 
 const REGULAR: &[u8] = include_bytes!("../fonts/Lato-Regular.ttf");
 const BOLD: &[u8] = include_bytes!("../fonts/Lato-Bold.ttf");
@@ -62,7 +68,8 @@ impl Weight {
 
 /// A character of a text that the embedded fonts do not draw: one they do
 /// not map, a control character, a combining mark, or a character of the CJK
-/// font without a language to pick its form.
+/// font without a language to pick its form; or the first character of an
+/// emoji they do not have, which counts for all of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uncovered {
     /// Its rank in the text, in characters, counted from 0.
@@ -77,11 +84,15 @@ pub struct Uncovered {
 impl Uncovered {
     /// The refusal, at the position of the character in the caller's file:
     /// `FNT002` when only a language is missing to draw it, `FNT003` when
-    /// it takes the CJK font and the build does not hold it, `FNT001`
-    /// otherwise.
+    /// it takes the CJK font and the build does not hold it, `FNT004` for
+    /// an emoji and `FNT005` when the build does not hold its fonts,
+    /// `FNT001` otherwise. [`Font::refusal`] knows the text, and says more
+    /// of an emoji.
     pub fn diagnostic(self, pos: Pos) -> Diagnostic {
         let message = if self.combining {
             Message::new("FNT001.combining")
+        } else if emoji::is(self.char) {
+            Message::new(if emoji::EMBEDDED { "FNT004" } else { "FNT005" })
         } else {
             match cjk::missing(self.char) {
                 Missing::Language => {
@@ -92,8 +103,12 @@ impl Uncovered {
                 Missing::Nothing => Message::new("FNT001"),
             }
         };
-        let code = format!("U+{:04X}", u32::from(self.char));
-        Diagnostic::new(pos, message.text("char", code))
+        Diagnostic::new(pos, message.text("char", self.code()))
+    }
+
+    /// The code point, as a message writes it.
+    fn code(self) -> String {
+        format!("U+{:04X}", u32::from(self.char))
     }
 }
 
@@ -104,20 +119,41 @@ pub(crate) struct Table {
     pub(crate) end: usize,
 }
 
-/// A glyph of one of the two fonts.
+/// The units of the em the fonts are measured in together: a multiple of
+/// the em of each, 2000 for Lato, 1000 for the CJK font, 1024 and 2048 for
+/// those of the emoji. A width is so summed exactly, and rounded once.
+pub(crate) const EM: i64 = 256_000;
+
+/// A glyph of one of the fonts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Glyph {
     Lato(u16),
     Cjk(u16),
+    Emoji(Emoji, u16),
 }
 
-/// The outline of a glyph, in units of the font it comes from.
+/// What draws characters of a text: one glyph, for one character or for
+/// those of an emoji.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Piece {
+    /// The rank of its first character in the text, and how many it takes.
+    pub(crate) index: usize,
+    pub(crate) len: usize,
+    /// Its first character.
+    pub(crate) char: char,
+    pub(crate) glyph: Glyph,
+}
+
+/// The outline of a glyph, and the units of the em of the font it comes
+/// from.
 #[cfg(feature = "png")]
 pub(crate) enum Outline {
     /// Quadratic contours, as TrueType draws them.
-    Quadratic(Vec<Contour>),
-    /// Lines and cubic arcs, and the units of the em of their font.
+    Quadratic(Vec<Contour>, i64),
+    /// Lines and cubic arcs.
     Cubic(Path, i64),
+    /// The layers of an emoji in colour.
+    Layers(Vec<Part>, i64),
 }
 
 /// A weight of the embedded fonts, read: Lato, its metrics, its character
@@ -148,6 +184,10 @@ pub struct Font {
     post: Table,
     /// The CJK font, for the characters Lato does not have.
     cjk: Option<Face>,
+    /// The emoji fonts, unless the build does not hold them.
+    emoji: Option<Faces>,
+    /// How an emoji without a selector is shown.
+    shown: Emoji,
 }
 
 /// The fault of a font compiled in that does not read, named by its file.
@@ -159,26 +199,41 @@ fn unreadable(file: &str, table: &str) -> Diagnostic {
 }
 
 impl Font {
-    /// The weight of the embedded font, read: Lato alone. Each glyph is
-    /// checked as it is read, so that measuring and subsetting cannot meet a
-    /// broken one. A font that does not read is a fault of the build:
-    /// `INT004`.
+    /// The weight of the embedded font, read: Lato, and the emoji in
+    /// colour. Each glyph of Lato is checked as it is read, so that
+    /// measuring and subsetting cannot meet a broken one. A font that does
+    /// not read is a fault of the build: `INT004`.
     pub fn embedded(weight: Weight) -> Result<Font, Diagnostic> {
-        let (file, data) = weight.file();
-        Font::open(file, data)
+        Font::embedded_with(weight, Writing::default())
     }
 
-    /// The weight of the embedded fonts for a drawing in a language: Lato,
-    /// and the CJK font, in the forms of that language, for the characters
-    /// Lato does not have. Without a language, or in a build without the
-    /// Cargo feature `cjk`, it is Lato alone, as [`Font::embedded`] gives
-    /// it. Vertical metrics stay those of Lato.
+    /// The weight of the embedded fonts for a drawing in a language: that of
+    /// [`Font::embedded`], and the CJK font, in the forms of that language,
+    /// for the characters left. Without a language, or in a build without
+    /// the Cargo feature `cjk`, it is as [`Font::embedded`] gives it.
+    /// Vertical metrics stay those of Lato.
     pub fn embedded_in(weight: Weight, lang: Option<Lang>) -> Result<Font, Diagnostic> {
-        let mut font = Font::embedded(weight)?;
-        if let Some(lang) = lang {
+        let writing = Writing {
+            lang,
+            ..Writing::default()
+        };
+        Font::embedded_with(weight, writing)
+    }
+
+    /// The weight of the embedded fonts for what a file declares: its
+    /// language, as [`Font::embedded_in`] takes it, and how it shows an
+    /// emoji that no selector follows. The emoji are the same in both
+    /// weights; a build without the Cargo feature `emoji` has none, and
+    /// refuses them.
+    pub fn embedded_with(weight: Weight, writing: Writing) -> Result<Font, Diagnostic> {
+        let (file, data) = weight.file();
+        let mut font = Font::open(file, data)?;
+        if let Some(lang) = writing.lang {
             font.cjk = Face::embedded(weight, lang, font.units_per_em)
                 .map_err(|(file, table)| unreadable(file, table))?;
         }
+        font.emoji = Faces::embedded(EM).map_err(|(file, table)| unreadable(file, table))?;
+        font.shown = writing.emoji;
         Ok(font)
     }
 
@@ -208,7 +263,7 @@ impl Font {
             1 => true,
             _ => return Err("head"),
         };
-        if units_per_em == 0 || head.end - head.start < 54 {
+        if units_per_em == 0 || EM % units_per_em != 0 || head.end - head.start < 54 {
             return Err("head");
         }
         let glyphs = usize::from(u16_at(data, maxp.start + 4).ok_or("maxp")?);
@@ -243,6 +298,8 @@ impl Font {
             name,
             post,
             cjk: None,
+            emoji: None,
+            shown: Emoji::default(),
         };
         // The lowest and the highest point of each glyph that has points.
         let mut heights: Vec<Option<(i64, i64)>> = Vec::with_capacity(glyphs);
@@ -268,54 +325,61 @@ impl Font {
         Ok(font)
     }
 
-    /// The units of the font's em square: 2000 for Lato.
-    #[cfg(feature = "png")]
-    pub(crate) fn units_per_em(&self) -> i64 {
-        self.units_per_em
-    }
-
-    /// The glyphs of a text on one line, each with the pen position where it
-    /// starts, in font units from the start of the text; or the first
+    /// The pieces of a text on one line, each with the pen position where it
+    /// starts, in units of [`EM`] from the start of the text; or the first
     /// character the font does not draw. The pen moves by the advances
     /// alone, as [`Font::width`] sums them.
-    #[cfg(feature = "png")]
-    pub(crate) fn pens(&self, text: &str) -> Result<Vec<(i64, Glyph)>, Uncovered> {
+    pub(crate) fn pens(&self, text: &str) -> Result<Vec<(i64, Piece)>, Uncovered> {
         let mut pen: i64 = 0;
         let mut out = Vec::new();
-        for (_, glyph) in self.glyphs(text)? {
-            out.push((pen, glyph));
-            // fallback: a sum past i64 would need a text of 10^14 characters
-            pen = pen.saturating_add(self.advance(glyph));
+        for piece in self.pieces(text) {
+            let piece = piece?;
+            out.push((pen, piece));
+            // fallback: a sum past i64 would need a text of 10^13 characters
+            pen = pen.saturating_add(self.advance(piece.glyph));
         }
         Ok(out)
     }
 
-    /// The outline of a glyph of either font.
+    /// The outline of a glyph of any of the fonts.
     #[cfg(feature = "png")]
     pub(crate) fn drawn(&self, glyph: Glyph) -> Outline {
-        match (glyph, &self.cjk) {
-            (Glyph::Cjk(glyph), Some(face)) => {
+        match (glyph, &self.cjk, &self.emoji) {
+            (Glyph::Cjk(glyph), Some(face), _) => {
                 Outline::Cubic(face.path(glyph), face.units_per_em())
             }
-            (Glyph::Lato(glyph) | Glyph::Cjk(glyph), _) => {
+            (Glyph::Emoji(Emoji::Color, glyph), _, Some(faces)) => {
+                Outline::Layers(faces.parts(glyph), faces.units_per_em(Emoji::Color))
+            }
+            (Glyph::Emoji(Emoji::Mono, glyph), _, Some(faces)) => {
+                Outline::Quadratic(faces.outline(glyph), faces.units_per_em(Emoji::Mono))
+            }
+            (Glyph::Lato(glyph) | Glyph::Cjk(glyph) | Glyph::Emoji(_, glyph), ..) => {
                 // fallback: every glyph was checked when the font was read
-                Outline::Quadratic(self.contours(glyph, 0).unwrap_or_default())
+                let contours = self.contours(glyph, 0).unwrap_or_default();
+                Outline::Quadratic(contours, self.units_per_em)
             }
         }
     }
 
-    /// The advance of a glyph, in units of Lato, whichever its font.
+    /// The advance of a glyph, in units of [`EM`], whichever its font.
     fn advance(&self, glyph: Glyph) -> i64 {
-        match (glyph, &self.cjk) {
-            (Glyph::Cjk(glyph), Some(face)) => {
-                self.units_per_em / face.units_per_em() * face.advance(glyph)
+        match (glyph, &self.cjk, &self.emoji) {
+            (Glyph::Cjk(glyph), Some(face), _) => EM / face.units_per_em() * face.advance(glyph),
+            (Glyph::Emoji(emoji, glyph), _, Some(faces)) => {
+                EM / faces.units_per_em(emoji) * faces.advance(emoji, glyph)
             }
-            (Glyph::Lato(glyph) | Glyph::Cjk(glyph), _) => {
+            (Glyph::Lato(glyph) | Glyph::Cjk(glyph) | Glyph::Emoji(_, glyph), ..) => {
                 // fallback: every glyph of the map has metrics, checked when the font was read
                 let advance = self.metrics.get(usize::from(glyph)).map_or(0, |m| m.0);
-                i64::from(advance)
+                EM / self.units_per_em * i64::from(advance)
             }
         }
+    }
+
+    /// The emoji fonts, if the build holds them.
+    pub(crate) fn emoji(&self) -> Option<&Faces> {
+        self.emoji.as_ref()
     }
 
     /// The language of the CJK font behind Lato, if there is one.
@@ -323,77 +387,14 @@ impl Font {
         self.cjk.as_ref().map(|face| face.lang)
     }
 
-    /// The contours of a glyph, in font units with y pointing up, each a
-    /// list of points on (`true`) or off the curve, quadratic as TrueType
-    /// draws them; the components of a composite glyph placed. Checked for
+    /// The contours of a glyph of Lato: see [`contours_of`]. Checked for
     /// every glyph when the font is read; `None` for a broken one.
     pub(crate) fn contours(&self, glyph: u16, depth: u8) -> Option<Vec<Contour>> {
-        // A composite nests composites; a loop in the font would never end.
-        if depth > 8 {
-            return None;
-        }
-        let data = self.glyph_data(glyph)?;
-        if data.is_empty() {
-            return Some(Vec::new());
-        }
-        let contours = i16_at(data, 0)?;
-        if contours >= 0 {
-            return simple_contours(data, usize::from(contours.unsigned_abs()));
-        }
-        let mut out = Vec::new();
-        let mut at = 10;
-        loop {
-            let flags = u16_at(data, at)?;
-            let part = u16_at(data, at + 2)?;
-            at += 4;
-            if flags & ARGS_ARE_XY_VALUES == 0 {
-                return None;
-            }
-            let (dx, dy) = if flags & ARGS_ARE_WORDS != 0 {
-                let d = (i16_at(data, at)?, i16_at(data, at + 2)?);
-                at += 4;
-                (i64::from(d.0), i64::from(d.1))
-            } else {
-                let d = (
-                    i8::from_be_bytes([*data.get(at)?]),
-                    i8::from_be_bytes([*data.get(at + 1)?]),
-                );
-                at += 2;
-                (i64::from(d.0), i64::from(d.1))
-            };
-            // Point matching, a single scale, a full matrix or an offset
-            // transformed with the component: Lato never uses them, and they
-            // are not read. A scale per axis it uses, in 2.14 fixed point.
-            if flags & (HAVE_SCALE | HAVE_TWO_BY_TWO | SCALED_COMPONENT_OFFSET) != 0 {
-                return None;
-            }
-            let (sx, sy) = if flags & HAVE_X_AND_Y_SCALE != 0 {
-                let scale = (i16_at(data, at)?, i16_at(data, at + 2)?);
-                at += 4;
-                (i64::from(scale.0), i64::from(scale.1))
-            } else {
-                (ONE, ONE)
-            };
-            let transform = |x: i64, y: i64| (fixed_round(sx * x), fixed_round(sy * y));
-            for contour in self.contours(part, depth + 1)? {
-                out.push(
-                    contour
-                        .into_iter()
-                        .map(|(x, y, on)| {
-                            let (x, y) = transform(x, y);
-                            (x + dx, y + dy, on)
-                        })
-                        .collect(),
-                );
-            }
-            if flags & MORE_COMPONENTS == 0 {
-                return Some(out);
-            }
-        }
+        contours_of(&|glyph| self.glyph_data(glyph), glyph, depth)
     }
 
-    /// The glyph of a character in the font that draws it, Lato first; or
-    /// whether it is refused as a combining mark.
+    /// The glyph of a character that is no emoji, Lato first; or whether it
+    /// is refused as a combining mark.
     fn pick(&self, c: char) -> Result<Glyph, bool> {
         match self.glyph(c) {
             Ok(glyph) => Ok(Glyph::Lato(glyph)),
@@ -404,6 +405,21 @@ impl Font {
                 glyph.map(Glyph::Cjk).ok_or(false)
             }
         }
+    }
+
+    /// The glyph of an emoji: that of Lato for one of its characters, unless
+    /// the colours are asked for; that of the emoji font otherwise.
+    fn pick_emoji(&self, cluster: &emoji::Cluster) -> Option<Glyph> {
+        if let &[c] = cluster.core.as_slice()
+            && cluster.choice != Some(Emoji::Color)
+            && let Ok(glyph) = self.glyph(c)
+        {
+            return Some(Glyph::Lato(glyph));
+        }
+        // fallback: without a selector, what the drawing shows is the rule
+        let emoji = cluster.choice.unwrap_or(self.shown);
+        let glyph = self.emoji.as_ref()?.glyph(emoji, &cluster.core)?;
+        Some(Glyph::Emoji(emoji, glyph))
     }
 
     /// The glyph of a character in Lato, if it draws it alone.
@@ -422,32 +438,64 @@ impl Font {
         }
     }
 
-    /// The glyphs of a text, or its first character the font does not draw.
-    fn glyphs(&self, text: &str) -> Result<Vec<(char, Glyph)>, Uncovered> {
-        text.chars()
-            .enumerate()
-            .map(|(index, c)| {
-                self.pick(c).map(|g| (c, g)).map_err(|combining| Uncovered {
+    /// The pieces of a text, in order, each one drawn or refused.
+    fn pieces(&self, text: &str) -> Vec<Result<Piece, Uncovered>> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = Vec::with_capacity(chars.len());
+        let mut index = 0;
+        while let Some(&char) = chars.get(index) {
+            // fallback: the index is that of the character just found
+            let cluster = emoji::cluster(chars.get(index..).unwrap_or_default());
+            let (len, glyph) = match &cluster {
+                Some(cluster) => (cluster.len, self.pick_emoji(cluster).ok_or(false)),
+                None => (1, self.pick(char)),
+            };
+            out.push(match glyph {
+                Ok(glyph) => Ok(Piece {
                     index,
-                    char: c,
+                    len,
+                    char,
+                    glyph,
+                }),
+                Err(combining) => Err(Uncovered {
+                    index,
+                    char,
                     combining,
-                })
-            })
-            .collect()
+                }),
+            });
+            index += len;
+        }
+        out
     }
 
-    /// Every character of a text that the font does not draw, in order.
+    /// Every character of a text that the font does not draw, in order; an
+    /// emoji it does not have counts once, by its first character.
     pub fn uncovered(&self, text: &str) -> Vec<Uncovered> {
-        text.chars()
-            .enumerate()
-            .filter_map(|(index, c)| {
-                self.pick(c).err().map(|combining| Uncovered {
-                    index,
-                    char: c,
-                    combining,
-                })
-            })
-            .collect()
+        let pieces = self.pieces(text).into_iter();
+        pieces.filter_map(Result::err).collect()
+    }
+
+    /// The refusal of a character of a text, which [`Font::uncovered`]
+    /// found, at its position in the caller's file: that of
+    /// [`Uncovered::diagnostic`], and for an emoji what it is missing from —
+    /// the monochrome font, which has fewer, or both —, and how many
+    /// characters make it.
+    pub fn refusal(&self, text: &str, uncovered: Uncovered, pos: Pos) -> Diagnostic {
+        let chars: Vec<char> = text.chars().skip(uncovered.index).collect();
+        // fallback: a character that opens no emoji is told by itself
+        let Some(cluster) = emoji::cluster(&chars).filter(|_| !uncovered.combining) else {
+            return uncovered.diagnostic(pos);
+        };
+        // fallback: without a selector, what the drawing shows is the rule
+        let shown = cluster.choice.unwrap_or(self.shown);
+        let message = match (&self.emoji, shown, cluster.core.len()) {
+            (None, ..) => Message::new("FNT005"),
+            (_, Emoji::Color, 1) => Message::new("FNT004"),
+            (_, Emoji::Mono, 1) => Message::new("FNT004.mono"),
+            (_, Emoji::Color, n) => Message::new("FNT004.sequence").text("n", n),
+            (_, Emoji::Mono, n) => Message::new("FNT004.sequence-mono").text("n", n),
+        };
+        Diagnostic::new(pos, message.text("char", uncovered.code()))
     }
 
     /// The width of a text on one line at `size`, both in hundredths of a
@@ -456,23 +504,23 @@ impl Font {
     /// first character the font does not draw.
     pub fn width(&self, text: &str, size: i64) -> Result<i64, Uncovered> {
         let mut units: i64 = 0;
-        for (_, glyph) in self.glyphs(text)? {
-            // fallback: a sum past i64 would need a text of 10^14 characters
-            units = units.saturating_add(self.advance(glyph));
+        for piece in self.pieces(text) {
+            // fallback: a sum past i64 would need a text of 10^13 characters
+            units = units.saturating_add(self.advance(piece?.glyph));
         }
-        Ok(self.scale(units, size))
+        Ok(scale(units, EM, size))
     }
 
     /// The ascent above the baseline at `size`, in hundredths of a pixel:
     /// `ascender` of `hhea`, scaled.
     pub fn ascent(&self, size: i64) -> i64 {
-        self.scale(self.ascender, size)
+        scale(self.ascender, self.units_per_em, size)
     }
 
     /// The descent below the baseline at `size`, in hundredths of a pixel, a
     /// positive number: `descender` of `hhea`, scaled.
     pub fn descent(&self, size: i64) -> i64 {
-        self.scale(-self.descender, size)
+        scale(-self.descender, self.units_per_em, size)
     }
 
     /// How high the ink of a text can rise above the baseline at `size`, in
@@ -482,36 +530,28 @@ impl Font {
     /// above the ascent of `hhea`. A box sized from the ascent needs a
     /// margin of the difference at least.
     pub fn ink_ascent(&self, size: i64) -> i64 {
-        self.scale(self.ink_top.max(self.cjk_ink().0), size)
+        scale(self.ink().0, EM, size)
     }
 
     /// How low the ink of a text can go below the baseline at `size`, in
     /// hundredths of a pixel, a positive number: the lowest point of the
     /// outlines of the characters the font draws, control points included.
     pub fn ink_descent(&self, size: i64) -> i64 {
-        self.scale(-self.ink_bottom.min(self.cjk_ink().1), size)
+        scale(-self.ink().1, EM, size)
     }
 
-    /// The highest and the lowest point of the CJK font, in units of Lato.
-    fn cjk_ink(&self) -> (i64, i64) {
-        self.cjk.as_ref().map_or((0, 0), |face| {
-            let (top, bottom) = face.ink();
-            let scale = self.units_per_em / face.units_per_em();
-            (scale * top, scale * bottom)
-        })
-    }
-
-    /// `units × size / units_per_em`, rounded to the nearest, a half up.
-    fn scale(&self, units: i64, size: i64) -> i64 {
-        let em = i128::from(self.units_per_em);
-        // fallback: the product of two i64 fits an i128; only a sum of 10^14 advances times a huge size overflows
-        let twice = i128::from(units)
-            .checked_mul(i128::from(size))
-            .and_then(|p| p.checked_mul(2))
-            .and_then(|p| p.checked_add(em))
-            .unwrap_or(i128::MAX);
-        // fallback: a width past i64 saturates
-        i64::try_from(twice.div_euclid(2 * em)).unwrap_or(i64::MAX)
+    /// The highest and the lowest point of all the fonts, in units of
+    /// [`EM`].
+    fn ink(&self) -> (i64, i64) {
+        let mut inks = vec![(self.units_per_em, (self.ink_top, self.ink_bottom))];
+        inks.extend(self.cjk.as_ref().map(|f| (f.units_per_em(), f.ink())));
+        if let Some(faces) = &self.emoji {
+            inks.extend(Emoji::ALL.map(|e| (faces.units_per_em(e), faces.ink(e))));
+        }
+        inks.into_iter()
+            .fold((0, 0), |(top, bottom), (em, (high, low))| {
+                (top.max(EM / em * high), bottom.min(EM / em * low))
+            })
     }
 
     /// A TrueType font holding the glyphs of the characters of `text` only,
@@ -520,7 +560,8 @@ impl Font {
     /// of the original font. Hinting and layout tables are dropped; the
     /// copyright, the licence and the names are kept. Refuses the first
     /// character the fonts do not draw. The characters the CJK font draws
-    /// are left to [`Font::cjk_subset`].
+    /// are left to [`Font::cjk_subset`]; the emoji are in no subset, a
+    /// drawing holding their shapes.
     pub fn subset(&self, text: &str) -> Result<Vec<u8>, Uncovered> {
         let (map, _) = self.split(text)?;
         let mut keep: BTreeSet<u16> = map.values().copied().collect();
@@ -628,10 +669,13 @@ impl Font {
     ) -> Result<(BTreeMap<char, u16>, BTreeMap<char, u16>), Uncovered> {
         let mut lato = BTreeMap::new();
         let mut cjk = BTreeMap::new();
-        for (c, glyph) in self.glyphs(text)? {
-            match glyph {
-                Glyph::Lato(glyph) => lato.insert(c, glyph),
-                Glyph::Cjk(glyph) => cjk.insert(c, glyph),
+        for piece in self.pieces(text) {
+            let piece = piece?;
+            match piece.glyph {
+                Glyph::Lato(glyph) => lato.insert(piece.char, glyph),
+                Glyph::Cjk(glyph) => cjk.insert(piece.char, glyph),
+                // An emoji is drawn, never set in a font of the drawing.
+                Glyph::Emoji(..) => None,
             };
         }
         Ok((lato, cjk))
@@ -722,6 +766,19 @@ impl Font {
     }
 }
 
+/// `units × size / em`, rounded to the nearest, a half up.
+fn scale(units: i64, em: i64, size: i64) -> i64 {
+    let em = i128::from(em);
+    // fallback: the product of two i64 fits an i128; only a sum of 10^13 advances times a huge size overflows
+    let twice = i128::from(units)
+        .checked_mul(i128::from(size))
+        .and_then(|p| p.checked_mul(2))
+        .and_then(|p| p.checked_add(em))
+        .unwrap_or(i128::MAX);
+    // fallback: a width past i64 saturates
+    i64::try_from(twice.div_euclid(2 * em)).unwrap_or(i64::MAX)
+}
+
 /// The `name` table of a subset: the records of the copyright, the
 /// names, the version, the trademark and the licence, in their order.
 pub(crate) fn names(table: &[u8]) -> Vec<u8> {
@@ -767,6 +824,80 @@ pub(crate) fn names(table: &[u8]) -> Vec<u8> {
 
 /// A contour of a glyph: points in font units, y up, on or off the curve.
 pub(crate) type Contour = Vec<(i64, i64, bool)>;
+
+/// The contours of a glyph, in font units with y pointing up, each a
+/// list of points on (`true`) or off the curve, quadratic as TrueType
+/// draws them; the components of a composite glyph placed. `data_of` gives
+/// the bytes of a glyph in the `glyf` table of the font; `None` for a glyph
+/// that does not read.
+pub(crate) fn contours_of(
+    data_of: &dyn Fn(u16) -> Option<&'static [u8]>,
+    glyph: u16,
+    depth: u8,
+) -> Option<Vec<Contour>> {
+    // A composite nests composites; a loop in the font would never end.
+    if depth > 8 {
+        return None;
+    }
+    let data = data_of(glyph)?;
+    if data.is_empty() {
+        return Some(Vec::new());
+    }
+    let contours = i16_at(data, 0)?;
+    if contours >= 0 {
+        return simple_contours(data, usize::from(contours.unsigned_abs()));
+    }
+    let mut out = Vec::new();
+    let mut at = 10;
+    loop {
+        let flags = u16_at(data, at)?;
+        let part = u16_at(data, at + 2)?;
+        at += 4;
+        if flags & ARGS_ARE_XY_VALUES == 0 {
+            return None;
+        }
+        let (dx, dy) = if flags & ARGS_ARE_WORDS != 0 {
+            let d = (i16_at(data, at)?, i16_at(data, at + 2)?);
+            at += 4;
+            (i64::from(d.0), i64::from(d.1))
+        } else {
+            let d = (
+                i8::from_be_bytes([*data.get(at)?]),
+                i8::from_be_bytes([*data.get(at + 1)?]),
+            );
+            at += 2;
+            (i64::from(d.0), i64::from(d.1))
+        };
+        // Point matching, a single scale, a full matrix or an offset
+        // transformed with the component: these fonts never use them, and they
+        // are not read. A scale per axis Lato uses, in 2.14 fixed point.
+        if flags & (HAVE_SCALE | HAVE_TWO_BY_TWO | SCALED_COMPONENT_OFFSET) != 0 {
+            return None;
+        }
+        let (sx, sy) = if flags & HAVE_X_AND_Y_SCALE != 0 {
+            let scale = (i16_at(data, at)?, i16_at(data, at + 2)?);
+            at += 4;
+            (i64::from(scale.0), i64::from(scale.1))
+        } else {
+            (ONE, ONE)
+        };
+        let transform = |x: i64, y: i64| (fixed_round(sx * x), fixed_round(sy * y));
+        for contour in contours_of(data_of, part, depth + 1)? {
+            out.push(
+                contour
+                    .into_iter()
+                    .map(|(x, y, on)| {
+                        let (x, y) = transform(x, y);
+                        (x + dx, y + dy, on)
+                    })
+                    .collect(),
+            );
+        }
+        if flags & MORE_COMPONENTS == 0 {
+            return Some(out);
+        }
+    }
+}
 
 /// Flags of a component of a composite glyph.
 const ARGS_ARE_WORDS: u16 = 0x0001;
@@ -960,7 +1091,8 @@ pub(crate) fn directory(
         let end = start.checked_add(length)?;
         data.get(start..end)?;
         let known = [
-            "CFF ", "OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name", "post",
+            "CFF ", "COLR", "CPAL", "GSUB", "OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca",
+            "maxp", "name", "post",
         ];
         if let Some(name) = known.iter().find(|n| n.as_bytes() == tag) {
             tables.insert(*name, Table { start, end });

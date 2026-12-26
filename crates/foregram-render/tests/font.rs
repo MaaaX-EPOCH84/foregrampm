@@ -5,7 +5,7 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use foregram_graph::{Catalog, Lang, Pos};
+use foregram_graph::{Catalog, Emoji, Lang, Pos, Writing};
 use foregram_render::{Font, Uncovered, Weight};
 
 fn regular() -> Font {
@@ -26,8 +26,8 @@ fn both_weights_read() {
 #[test]
 fn the_files_are_those_of_the_release() {
     // The fingerprints are checked by `scripts/check.sh` against
-    // `fonts/SHA256SUMS`; here, that the list names both fonts and the
-    // licence, and nothing else.
+    // `fonts/SHA256SUMS`; here, that the list names the fonts and their
+    // licences, and nothing else.
     let sums = include_str!("../fonts/SHA256SUMS");
     let names: Vec<&str> = sums
         .lines()
@@ -38,8 +38,12 @@ fn the_files_are_those_of_the_release() {
         [
             "Lato-Bold.ttf",
             "Lato-Regular.ttf",
+            "Noto-COLRv1.ttf",
+            "NotoEmoji[wght].ttf",
             "NotoSansCJK-Bold.ttc",
             "NotoSansCJK-Regular.ttc",
+            "OFL-NotoColorEmoji.txt",
+            "OFL-NotoEmoji.txt",
             "OFL-NotoSansCJK.txt",
             "OFL.txt"
         ]
@@ -54,8 +58,13 @@ fn the_files_are_those_of_the_release() {
     let ofl = include_str!("../fonts/OFL.txt");
     assert!(ofl.contains("SIL OPEN FONT LICENSE Version 1.1"));
     assert!(ofl.contains("Reserved Font Name Lato"));
-    let ofl = include_str!("../fonts/OFL-NotoSansCJK.txt");
-    assert!(ofl.contains("SIL OPEN FONT LICENSE Version 1.1"));
+    for ofl in [
+        include_str!("../fonts/OFL-NotoSansCJK.txt"),
+        include_str!("../fonts/OFL-NotoColorEmoji.txt"),
+        include_str!("../fonts/OFL-NotoEmoji.txt"),
+    ] {
+        assert!(ofl.contains("SIL OPEN FONT LICENSE Version 1.1"));
+    }
 }
 
 #[test]
@@ -140,8 +149,8 @@ fn a_character_outside_lato_is_uncovered_with_its_rank() {
     let font = regular();
     assert_eq!(font.uncovered("MEMBRE été « ok » — 0,n"), []);
     assert_eq!(
-        font.uncovered("a中b😀"),
-        [uncovered(1, '中', false), uncovered(3, '😀', false)]
+        font.uncovered("a中bก"),
+        [uncovered(1, '中', false), uncovered(3, 'ก', false)]
     );
     assert_eq!(font.width("ab中", 1300), Err(uncovered(2, '中', false)));
     assert_eq!(font.subset("中").unwrap_err(), uncovered(0, '中', false));
@@ -177,27 +186,32 @@ fn control_characters_and_combining_marks_are_uncovered() {
 fn both_weights_cover_the_same_characters() {
     let (regular, bold) = (regular(), bold());
     let mut covered = 0;
-    // A thousand characters a text: the refusals of each are compared.
+    // A thousand characters a text: the refusals of each are compared. A
+    // space parts them, so that no two make an emoji.
     let all: Vec<char> = ('\0'..=char::MAX).collect();
     for part in all.chunks(1000) {
-        let text: String = part.iter().collect();
+        let text: String = part.iter().flat_map(|&c| [c, ' ']).collect();
         let refused = regular.uncovered(&text);
         assert_eq!(refused, bold.uncovered(&text));
         covered += part.len() - refused.len();
     }
     // 2164 characters mapped, less U+0000 and 136 combining marks.
-    assert_eq!(covered, 2027);
+    assert_eq!(covered, 2027 + if EMOJI { 1409 - 13 } else { 0 });
 }
+
+/// Whether this build holds the emoji fonts: 1409 characters are an emoji
+/// by themselves, 13 of which Lato draws.
+const EMOJI: bool = cfg!(feature = "emoji");
 
 #[test]
 fn the_refusal_names_the_code_point() {
     let at = Pos { line: 3, col: 7 };
-    let diag = uncovered(0, '😀', false).diagnostic(at);
+    let diag = uncovered(0, 'ก', false).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
     assert_eq!(diag.pos, at);
     assert_eq!(
         diag.render(Catalog::english()),
-        "3:7: error[FNT001]: character U+1F600 is not in the embedded fonts"
+        "3:7: error[FNT001]: character U+0E01 is not in the embedded fonts"
     );
     let diag = uncovered(1, '\u{301}', true).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
@@ -290,6 +304,148 @@ fn the_marks_and_the_letters_only_shaping_places_are_refused_in_every_language()
     }
 }
 
+fn written(emoji: Emoji) -> Font {
+    let writing = Writing { lang: None, emoji };
+    Font::embedded_with(Weight::Regular, writing).unwrap()
+}
+
+#[cfg(not(feature = "emoji"))]
+#[test]
+fn an_emoji_in_a_build_without_its_fonts_says_what_it_lacks() {
+    let at = Pos { line: 3, col: 7 };
+    for emoji in Emoji::ALL {
+        let font = written(emoji);
+        // Lato keeps its own, unless the colours are asked for.
+        assert_eq!(font.uncovered("© ↔ ☀\u{FE0E}"), []);
+        let text = "a👩\u{200D}💻 ©\u{FE0F}";
+        let refused = font.uncovered(text);
+        assert_eq!(
+            refused,
+            [uncovered(1, '👩', false), uncovered(5, '©', false)]
+        );
+        for diag in [
+            refused[0].diagnostic(at),
+            font.refusal(text, refused[0], at),
+        ] {
+            assert_eq!(diag.code, "FNT005");
+            assert_eq!(
+                diag.render(Catalog::english()),
+                "3:7: error[FNT005]: emoji U+1F469 takes the emoji fonts, which this build does not hold (Cargo feature `emoji`)"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "emoji")]
+mod emoji {
+    use super::*;
+
+    /// The first refusal of a text, as the English catalogue says it.
+    fn refusal(font: &Font, text: &str) -> (usize, &'static str, String) {
+        let refused = font.uncovered(text)[0];
+        let diag = font.refusal(text, refused, Pos::NONE);
+        let said = diag.text();
+        (refused.index, diag.code, said)
+    }
+
+    #[test]
+    fn an_emoji_is_one_advance_whatever_its_characters() {
+        // The advances of the fonts: 1275 units of 1024 to the em in
+        // colour, 2600 of 2048 in one ink.
+        let (color, mono) = (written(Emoji::Color), written(Emoji::Mono));
+        for text in ["🚀", "🇫🇷", "1\u{20E3}", "👩\u{200D}💻", "👍🏽"] {
+            assert_eq!(color.width(text, 1024), Ok(1275), "{text}");
+            assert_eq!(mono.width(text, 2048), Ok(2600), "{text}");
+        }
+        assert_eq!(color.width("🚀🚀", 1024), Ok(2550));
+        // With Lato, one sum and one rounding: 1354 / 2000 + 1275 / 1024
+        // at 13 px is 8.801 + 16.187, 2498.7 hundredths.
+        assert_eq!(color.width("A🚀", 1300), Ok(2499));
+        assert_eq!(bold().width("🚀", 1300), regular().width("🚀", 1300));
+        // The line is as high as ever, and the ink inside that of Lato.
+        assert_eq!(color.ascent(1300), 1283);
+        assert_eq!(color.ink_ascent(2000), 2126);
+    }
+
+    #[test]
+    fn the_selector_wins_over_the_drawing_and_lato_over_the_emoji_fonts() {
+        let (color, mono) = (written(Emoji::Color), written(Emoji::Mono));
+        let (in_color, in_ink) = (Ok(1245), Ok(1270));
+        for font in [&color, &mono] {
+            // At 1000 units: 1275 / 1024 and 2600 / 2048.
+            assert_eq!(font.width("⚠\u{FE0F}", 1000), in_color);
+            assert_eq!(font.width("⚠\u{FE0E}", 1000), in_ink);
+            assert_eq!(font.width("©\u{FE0F}", 1000), in_color);
+            // Lato's own sign, with the text selector or none.
+            let own = font.width("©", 1000);
+            assert_ne!(own, in_color);
+            assert_eq!(font.width("©\u{FE0E}", 1000), own);
+        }
+        assert_eq!(color.width("⚠", 1000), in_color);
+        assert_eq!(mono.width("⚠", 1000), in_ink);
+    }
+
+    #[test]
+    fn an_emoji_the_font_lacks_is_refused_whole_and_told() {
+        let (color, mono) = (written(Emoji::Color), written(Emoji::Mono));
+        // In colour every character has its emoji, not every sequence.
+        assert_eq!(color.uncovered("🫩 🚀"), []);
+        assert_eq!(
+            refusal(&color, "a 🚀\u{200D}🚀!"),
+            (
+                2,
+                "FNT004",
+                "the colour emoji font has no emoji for this sequence of 3 characters, from U+1F680"
+                    .to_string()
+            )
+        );
+        assert_eq!(color.uncovered("🚀\u{200D}🚀!").len(), 1);
+        assert_eq!(refusal(&color, "🇫").1, "FNT004");
+        assert_eq!(
+            refusal(&mono, "é🫩"),
+            (
+                1,
+                "FNT004",
+                "the monochrome emoji font has no emoji U+1FAE9: U+FE0F after it, or `@emoji color`, shows it in colour"
+                    .to_string()
+            )
+        );
+        assert_eq!(mono.uncovered("🫩\u{FE0F}"), []);
+        assert!(refusal(&mono, "🚀\u{200D}🚀").2.contains("sequence of 3"));
+        assert_eq!(refusal(&color, "🫩\u{FE0E}").1, "FNT004");
+        // A selector after a character that is no emoji is refused itself; a
+        // joiner with nothing to join, with the emoji before it.
+        assert_eq!(
+            color.uncovered("1\u{FE0F}"),
+            [uncovered(1, '\u{FE0F}', false)]
+        );
+        assert_eq!(refusal(&color, "1\u{FE0F}").1, "FNT001");
+        assert_eq!(color.uncovered("🚀\u{200D}x"), [uncovered(0, '🚀', false)]);
+        assert_eq!(refusal(&color, "🚀\u{200D}x").1, "FNT004");
+        // Without the text, the refusal knows the character alone.
+        let alone = uncovered(0, '🫩', false).diagnostic(Pos::NONE);
+        assert_eq!(alone.code, "FNT004");
+        assert_eq!(alone.text(), "the colour emoji font has no emoji U+1FAE9");
+    }
+
+    #[test]
+    fn a_subset_leaves_the_emoji_out() {
+        let font = regular();
+        assert_eq!(font.subset("ab🚀 1\u{FE0F}\u{20E3}"), font.subset("ab "));
+        assert_eq!(font.cjk_subset("🚀"), Ok(None));
+    }
+
+    #[test]
+    fn a_language_changes_nothing_to_an_emoji() {
+        // The CJK font has a glyph for some, `☎` for one: never taken.
+        for lang in Lang::ALL {
+            let font = Font::embedded_in(Weight::Bold, Some(lang)).unwrap();
+            assert_eq!(font.width("☎㊗", 1024), Ok(2550));
+            assert_eq!(font.cjk_subset("☎㊗"), Ok(None));
+        }
+    }
+}
+
 #[cfg(feature = "cjk")]
 mod cjk {
     use super::*;
@@ -320,12 +476,12 @@ mod cjk {
     #[test]
     fn a_language_without_the_character_still_refuses_it() {
         assert_eq!(
-            font(Lang::Ko).uncovered("中😀文"),
-            [uncovered(1, '😀', false)]
+            font(Lang::Ko).uncovered("中ก文"),
+            [uncovered(1, 'ก', false)]
         );
         assert_eq!(
-            font(Lang::Ko).cjk_subset("中😀"),
-            Err(uncovered(1, '😀', false))
+            font(Lang::Ko).cjk_subset("中ก"),
+            Err(uncovered(1, 'ก', false))
         );
     }
 
@@ -336,14 +492,16 @@ mod cjk {
         // A thousand characters a text: the refusals of each are compared.
         let all: Vec<char> = ('\0'..=char::MAX).collect();
         for part in all.chunks(1000) {
-            let text: String = part.iter().collect();
+            let text: String = part.iter().flat_map(|&c| [c, ' ']).collect();
             let [regular, bold] = fonts.each_ref().map(|font| font.uncovered(&text));
             assert_eq!(regular, bold);
             covered += part.len() - regular.len();
         }
         // 2027 of Lato, 44221 only the CJK font maps, less its 366 marks
-        // and conjoining letters.
-        assert_eq!(covered, 2027 + 44221 - MARKS);
+        // and conjoining letters, and the 62 of them that are an emoji,
+        // which only the emoji fonts draw.
+        let emoji = if EMOJI { 1409 - 13 } else { 0 };
+        assert_eq!(covered, 2027 + 44221 - MARKS - 62 + emoji);
     }
 
     /// The marks and conjoining letters of the CJK font.

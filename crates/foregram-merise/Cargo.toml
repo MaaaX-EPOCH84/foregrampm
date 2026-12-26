@@ -20,6 +20,8 @@ publish.workspace = true
 # The CJK font of the renderer, for the texts of a model in Chinese, Japanese
 # or Korean: 40 MB in two weights. Without it they are refused.
 cjk = ["foregram-render/cjk"]
+# Its emoji fonts: 7 MB. Without them an emoji is refused.
+emoji = ["foregram-render/emoji"]
 
 [dependencies]
 foregram-graph = { path = "../foregram-graph" }

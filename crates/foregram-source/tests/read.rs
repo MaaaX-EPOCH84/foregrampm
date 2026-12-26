@@ -5,7 +5,7 @@
 // A failing test must stop short: the product rules do not apply here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use foregram_graph::{Catalog, Diagnostic, Direction, Lang};
+use foregram_graph::{Catalog, Diagnostic, Direction, Emoji, Lang, Writing};
 use foregram_source::{Content, Document, Element, Item, NESTING_MAX, NOTATIONS, Value};
 
 fn read(text: &str) -> Document {
@@ -898,4 +898,30 @@ fn a_rank_past_the_value_or_another_file_points_at_the_value() {
     assert_eq!(value.char_pos(b"entity A {}\n", 0), value.pos);
     assert_eq!(value.char_pos(b"\xff", 0), value.pos);
     assert_eq!(value.char_pos(file.as_bytes(), 1).col, value.pos.col + 2);
+}
+
+#[test]
+fn the_way_the_emoji_are_shown_is_judged_by_the_format() {
+    assert_eq!(read("@emoji color\n").emoji(), Some(Emoji::Color));
+    assert_eq!(read("@emoji mono\n").emoji(), Some(Emoji::Mono));
+    assert_eq!(read("@notation merise\n").emoji(), None);
+    assert_eq!(places("@emoji colour\n"), [("SRC020", 1, 8)]);
+    assert_eq!(places("@emoji\n"), [("SRC020.none", 1, 1)]);
+    assert_eq!(places("@emoji mono color\n"), [("SRC020.many", 1, 13)]);
+    // In the header alone: inside of an element it is the notation's.
+    assert_eq!(read("e A { @emoji red }\n").emoji(), None);
+    let diags = refusals(b"@emoji red");
+    assert_eq!(
+        diags[0].text(),
+        "unknown way to show the emoji `red`: the ways are `color`, `mono`"
+    );
+
+    // Both directives together, and what stands without them.
+    let writing = read("@lang ko\n@emoji mono\n").writing();
+    let both = Writing {
+        lang: Some(Lang::Ko),
+        emoji: Emoji::Mono,
+    };
+    assert_eq!(writing, both);
+    assert_eq!(read("").writing(), Writing::default());
 }

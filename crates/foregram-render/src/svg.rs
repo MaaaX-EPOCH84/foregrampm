@@ -7,27 +7,35 @@ use std::collections::BTreeMap;
 use foregram_graph::{Diagnostic, Lang, Point, Pos, Rect, Segment};
 
 use crate::cjk;
-use crate::font::{Font, Uncovered, Weight};
+use crate::font::{EM, Font, Glyph, Uncovered, Weight};
 use crate::picture::{Color, Picture};
-use crate::scene::{Class, Scene, Shape, Style, Text};
+use crate::scene::{Class, Scene, Shape, Style, Text, div_round};
+use crate::shapes;
 
 /// The SVG of a scene: coordinates in pixels, written from hundredths of a
 /// pixel without going through a float; one stylesheet rule per class, which
 /// the bench can replace; a `<title>` on each element that has an identifier.
 /// The texts' fonts, `fonts`, read and their characters checked by the
 /// caller, are embedded as one subset per weight and font; a scene without text
-/// carries neither font nor text rule.
+/// carries neither font nor text rule. The emoji of the texts are shapes,
+/// defined once each before the items.
 pub(crate) fn write(
     scene: &Scene,
     style: &Style,
     fonts: &BTreeMap<Weight, Font>,
 ) -> Result<String, Diagnostic> {
-    let mut out = head(&scene.title, scene.view);
-    out.push_str(&stylesheet(style, &faces(scene.texts(), fonts)?));
+    let stylesheet = stylesheet(style, &faces(scene.texts(), fonts)?);
+    let mut emoji = Defs::new();
+    let mut items = String::new();
     for item in &scene.items {
         let class = Some(item.class.name());
-        out.push_str(&element(&item.shape, class, item.title.as_deref()));
+        let title = item.title.as_deref();
+        items.push_str(&element(&item.shape, class, title, fonts, &mut emoji));
     }
+    let mut out = head(&scene.title, scene.view, !emoji.is_empty());
+    out.push_str(&stylesheet);
+    out.push_str(&definitions(&emoji));
+    out.push_str(&items);
     out.push_str("</svg>\n");
     Ok(out)
 }
@@ -40,21 +48,22 @@ pub(crate) fn write_picture(
     picture: &Picture,
     fonts: &BTreeMap<Weight, Font>,
 ) -> Result<String, Diagnostic> {
-    let mut out = head(&picture.title, picture.view);
+    let mut stylesheet = String::new();
     let faces = faces(picture.texts(), fonts)?;
-    if !faces.rules.is_empty() {
-        out.push_str(&format!(
+    if faces.texts {
+        stylesheet.push_str(&format!(
             "<style>\n{}.{}{{stroke:none;{}}}\n</style>\n",
             faces.rules,
             Class::Text.name(),
             family(faces.cjk)
         ));
     }
-    out.push_str(&format!(
+    let mut emoji = Defs::new();
+    let mut groups = format!(
         "{} fill=\"{}\"/>\n",
         rect_attrs(picture.view, Some(Class::Sheet.name())),
         color(picture.sheet)
-    ));
+    );
     for layer in &picture.layers {
         let mut shapes = String::new();
         for mark in &layer.marks {
@@ -62,7 +71,8 @@ pub(crate) fn write_picture(
                 Shape::Text(_) => Some(Class::Text.name()),
                 _ => None,
             };
-            shapes.push_str(&element(&mark.shape, class, mark.title.as_deref()));
+            let title = mark.title.as_deref();
+            shapes.push_str(&element(&mark.shape, class, title, fonts, &mut emoji));
         }
         if shapes.is_empty() {
             continue;
@@ -79,20 +89,31 @@ pub(crate) fn write_picture(
             ),
             None => String::new(),
         };
-        out.push_str(&format!(
+        groups.push_str(&format!(
             "<g class=\"{}\" fill=\"{fill}\"{stroke}>\n{shapes}</g>\n",
             layer.class
         ));
     }
+    let mut out = head(&picture.title, picture.view, !emoji.is_empty());
+    out.push_str(&stylesheet);
+    out.push_str(&definitions(&emoji));
+    out.push_str(&groups);
     out.push_str("</svg>\n");
     Ok(out)
 }
 
 /// The start of the file: the declaration, the `<svg>` of a view, the title.
-fn head(title: &str, view: Rect) -> String {
+/// A drawing that uses definitions names them by `xlink:href`, the attribute
+/// of SVG 1.1: viewers still in use do not follow the plain `href` of SVG 2.
+fn head(title: &str, view: Rect, links: bool) -> String {
+    let xlink = if links {
+        " xmlns:xlink=\"http://www.w3.org/1999/xlink\""
+    } else {
+        ""
+    };
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str(&format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"{xlink} width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n",
         px(view.width),
         px(view.height),
         px(view.x),
@@ -104,9 +125,27 @@ fn head(title: &str, view: Rect) -> String {
     out
 }
 
+/// The emoji a drawing uses, defined, by their identifiers.
+type Defs = BTreeMap<String, String>;
+
+/// The definitions of the emoji of a drawing; nothing without any.
+fn definitions(emoji: &Defs) -> String {
+    if emoji.is_empty() {
+        return String::new();
+    }
+    let all: String = emoji.values().map(String::as_str).collect();
+    format!("<defs>\n{all}</defs>\n")
+}
+
 /// The line of a shape, with its class and its tooltip; nothing for a text
-/// that is not drawn.
-fn element(shape: &Shape, class: Option<&str>, title: Option<&str>) -> String {
+/// that is not drawn. The emoji of a text come after it, a line each.
+fn element(
+    shape: &Shape,
+    class: Option<&str>,
+    title: Option<&str>,
+    fonts: &BTreeMap<Weight, Font>,
+    defs: &mut Defs,
+) -> String {
     let open = match shape {
         Shape::Rect(rect) => rect_attrs(*rect, class),
         Shape::Route(route) => format!("<path{} d=\"{}\"", class_attr(class), path(route)),
@@ -116,11 +155,15 @@ fn element(shape: &Shape, class: Option<&str>, title: Option<&str>) -> String {
         Shape::Text(text) if !text.drawn() => return String::new(),
         Shape::Text(text) => text_attrs(text, class),
     };
-    let content = match shape {
-        Shape::Text(text) => escape(&text.text),
-        _ => String::new(),
+    let (content, emoji) = match shape {
+        // fallback: the fonts were read for the weights of the drawn texts
+        Shape::Text(text) => match fonts.get(&text.weight) {
+            Some(font) => set(text, class, font, defs),
+            None => (escape(&text.text), String::new()),
+        },
+        _ => (String::new(), String::new()),
     };
-    match title {
+    let line = match title {
         Some(title) => format!(
             "{open}><title>{}</title>{content}</{}>\n",
             escape(title),
@@ -128,7 +171,63 @@ fn element(shape: &Shape, class: Option<&str>, title: Option<&str>) -> String {
         ),
         None if content.is_empty() => format!("{open}/>\n"),
         None => format!("{open}>{content}</{}>\n", tag(shape)),
+    };
+    line + &emoji
+}
+
+/// The characters of a text, and its emoji beside. An emoji stays in the
+/// text, where a search and a copy find it, but transparent: a viewer has
+/// its own idea of its shape and width. What shows is its definition, set at
+/// the same place; and the text after it starts again where it was measured.
+fn set(text: &Text, class: Option<&str>, font: &Font, defs: &mut Defs) -> (String, String) {
+    let mut content = String::new();
+    let mut shown = String::new();
+    // fallback: the characters were checked with the fonts
+    let pens = font.pens(&text.text).unwrap_or_default();
+    // Whether the pen of the viewer is no longer where it was measured.
+    let mut lost = false;
+    let mut open = false;
+    for (pen, piece) in &pens {
+        let x = text.origin.x + div_round(i128::from(*pen) * i128::from(text.size), i128::from(EM));
+        let chars: String = text
+            .text
+            .chars()
+            .skip(piece.index)
+            .take(piece.len)
+            .collect();
+        let chars = escape(&chars);
+        if let (Glyph::Emoji(emoji, glyph), Some(faces)) = (piece.glyph, font.emoji()) {
+            if open {
+                content.push_str("</tspan>");
+                open = false;
+            }
+            content.push_str(&format!(
+                "<tspan x=\"{}\" fill-opacity=\"0\">{chars}</tspan>",
+                px(x)
+            ));
+            lost = true;
+            let id = shapes::identifier(emoji, piece, &text.text);
+            shown.push_str(&format!(
+                "<use{} xlink:href=\"#{id}\" transform=\"translate({} {}) scale({})\"/>\n",
+                class_attr(class),
+                px(x),
+                px(text.origin.y),
+                shapes::scale(text.size, faces.units_per_em(emoji))
+            ));
+            defs.entry(id)
+                .or_insert_with_key(|id| shapes::define(id, faces, emoji, glyph));
+        } else {
+            if lost {
+                content.push_str(&format!("<tspan x=\"{}\">", px(x)));
+                (lost, open) = (false, true);
+            }
+            content.push_str(&chars);
+        }
     }
+    if open {
+        content.push_str("</tspan>");
+    }
+    (content, shown)
 }
 
 /// The class attribute, or nothing.
@@ -158,7 +257,9 @@ fn text_attrs(text: &Text, class: Option<&str>) -> String {
 
 /// The fonts a drawing embeds.
 struct Faces {
-    /// Their `@font-face` rules; empty for a drawing without a text.
+    /// Whether the drawing has a text, hence a rule for them.
+    texts: bool,
+    /// Their `@font-face` rules; empty for texts of emoji alone.
     rules: String,
     /// The language of the CJK font, when a text takes a character from it.
     cjk: Option<Lang>,
@@ -176,6 +277,7 @@ fn faces<'a>(
         chars.entry(text.weight).or_default().push_str(&text.text);
     }
     let mut out = Faces {
+        texts: !fonts.is_empty(),
         rules: String::new(),
         cjk: None,
     };
@@ -232,8 +334,7 @@ fn rect_attrs(rect: Rect, class: Option<&str>) -> String {
 }
 
 /// The stylesheet: the font faces, then one rule per class, the values
-/// coming from the style; the rule of the texts only when there are fonts,
-/// hence texts.
+/// coming from the style; the rule of the texts only when there are some.
 fn stylesheet(style: &Style, faces: &Faces) -> String {
     let rules = [
         (Class::Sheet, format!("fill:{}", gray(style.sheet))),
@@ -288,7 +389,7 @@ fn stylesheet(style: &Style, faces: &Faces) -> String {
     for (class, rule) in rules {
         out.push_str(&format!(".{}{{{rule}}}\n", class.name()));
     }
-    if !faces.rules.is_empty() {
+    if faces.texts {
         out.push_str(&format!(
             ".{}{{fill:{};{}}}\n",
             Class::Text.name(),

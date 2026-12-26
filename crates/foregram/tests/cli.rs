@@ -425,7 +425,7 @@ fn the_documentation_shows_check_as_it_is() {
         .filter(|name| name.starts_with("refuse-"))
         .collect();
     names.sort();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 18);
     for name in names {
         let path = source_example(&name);
         let (code, out, err) = run(&["check", &path]);
@@ -609,7 +609,7 @@ const MISSING: &str = if CJK { "FNT002" } else { "FNT003" };
 /// The file of the section on `check` of the Merise notation that shows the
 /// embedded fonts at work.
 const FONT_CDM: &str =
-    "@notation merise\n\nentity CLIENT \"Client 客户 😀\" {\n  #numéro\n  \"pre\\u{301}nom\"\n}\n";
+    "@notation merise\n\nentity CLIENT \"Client 客户 ก\" {\n  #numéro\n  \"pre\\u{301}nom\"\n}\n";
 
 #[test]
 fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
@@ -811,8 +811,9 @@ fn the_models_of_the_corpus_are_drawn_as_recorded() {
         assert!(std::fs::read(&image).unwrap() == drawn(name), "{name}");
     }
     let golden = format!("{}/tests/drawn", env!("CARGO_MANIFEST_DIR"));
-    // The model in Japanese, its file and its image, has a test of its own.
-    assert_eq!(std::fs::read_dir(golden).unwrap().count(), DRAWN.len() + 2);
+    // The model in Japanese and the one with emoji, each its file and its
+    // image, have a test of their own.
+    assert_eq!(std::fs::read_dir(golden).unwrap().count(), DRAWN.len() + 4);
 }
 
 #[test]
@@ -996,6 +997,56 @@ fn a_model_in_japanese_is_drawn_in_the_language_it_declares() {
     // A PNG too.
     let png = dir.join("juchu.png").display().to_string();
     std::fs::write(&file, JAPANESE).unwrap();
+    assert_eq!(run(&["draw", &file, &png, "--scale", "2"]).0, 0);
+}
+
+/// The model with emoji the documentation shows.
+const EMOJI: &str = include_str!("drawn/livraison.fg");
+
+#[test]
+fn a_model_with_emoji_is_drawn_in_colour_or_in_the_ink() {
+    assert!(merise_doc().contains(&format!("```\n{EMOJI}```")));
+    let dir = scratch("draw-emoji");
+    let file = dir.join("livraison.fg").display().to_string();
+    let image = dir.join("livraison.svg");
+    let path = image.display().to_string();
+    let draw = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        run(&["draw", &file, &path])
+    };
+    if !cfg!(feature = "emoji") {
+        // A build without the fonts refuses the first emoji, and says why.
+        let (code, _, err) = draw(EMOJI);
+        assert_eq!(code, 1);
+        assert_eq!(err.matches("error[").count(), 1, "{err}");
+        assert!(err.contains(":3:23: error[FNT005]: "), "{err}");
+        assert!(!image.exists());
+        return;
+    }
+    let (code, _, err) = draw(EMOJI);
+    assert_eq!(code, 0, "{err}");
+    let color = std::fs::read(&image).unwrap();
+    assert!(
+        color == drawn("livraison"),
+        "tests/drawn/livraison.svg differs"
+    );
+    // In the ink, but for the two that ask for their colours.
+    let mono = EMOJI.replacen('\n', "\n@emoji mono\n", 1);
+    let (code, _, err) = draw(&mono);
+    assert_eq!(code, 0, "{err}");
+    let svg = std::fs::read_to_string(&image).unwrap();
+    assert_eq!(svg.matches("<g id=\"emoji-mono-").count(), 5);
+    assert!(svg.contains("<g id=\"emoji-26a0\">") && svg.contains("<g id=\"emoji-31-20e3\">"));
+    // An emoji the ink has not is refused where it stands.
+    let (code, _, err) = draw(&mono.replace("poids", "\"poids 🫩\""));
+    assert_eq!(code, 1);
+    assert!(
+        err.contains(":18:10: error[FNT004]: the monochrome emoji font "),
+        "{err}"
+    );
+    // A PNG too.
+    let png = dir.join("livraison.png").display().to_string();
+    std::fs::write(&file, EMOJI).unwrap();
     assert_eq!(run(&["draw", &file, &png, "--scale", "2"]).0, 0);
 }
 

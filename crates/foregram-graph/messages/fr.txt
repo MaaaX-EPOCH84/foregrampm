@@ -118,6 +118,11 @@ FNT001 = le caractère {char} n'est pas dans les polices embarquées
 FNT001.combining = la marque combinante {char} ne se place pas sans mise en forme : écrire le caractère précomposé
 FNT002 = le caractère {char} demande la police CJK, dont les formes dépendent de la langue : `@lang` en déclare une parmi {langs}
 FNT003 = le caractère {char} demande la police CJK, absente de cette version compilée (feature Cargo `cjk`)
+FNT004 = la police d'emojis en couleur n'a pas l'emoji {char}
+FNT004.mono = la police d'emojis monochrome n'a pas l'emoji {char} : U+FE0F à sa suite, ou `@emoji color`, le montre en couleur
+FNT004.sequence = la police d'emojis en couleur n'a pas d'emoji pour cette suite de {n} caractères, à partir de {char}
+FNT004.sequence-mono = la police d'emojis monochrome n'a pas d'emoji pour cette suite de {n} caractères, à partir de {char} : U+FE0F après le premier, ou `@emoji color`, demande celui en couleur
+FNT005 = l'emoji {char} demande les polices d'emojis, absentes de cette version compilée (feature Cargo `emoji`)
 
 # Erreurs internes : un invariant du produit est rompu, le fichier peut être juste
 INT001 = erreur interne, à signaler : le nœud « {id} » n'a pas de place dans un placement tenu pour vérifié
@@ -154,6 +159,9 @@ SRC018 = pas de `@notation` : un fichier à dessiner en déclare une, et les no
 SRC019 = langue `{name}` inconnue : les langues sont {langs}
 SRC019.none = `@lang` ne nomme aucune langue : les langues sont {langs}
 SRC019.many = `@lang` nomme une seule langue, pas {n} : les langues sont {langs}
+SRC020 = manière de montrer les emojis inconnue `{name}` : les manières sont {ways}
+SRC020.none = `@emoji` ne nomme aucune manière de montrer les emojis : les manières sont {ways}
+SRC020.many = `@emoji` nomme une seule manière de montrer les emojis, pas {n} : les manières sont {ways}
 
 # Notation Merise : le modèle conceptuel de données
 MER001 = sorte `{kind}` : un élément Merise est une `entity` ou une `association`

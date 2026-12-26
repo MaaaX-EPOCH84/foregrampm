@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use foregram_graph::{
-    Diagnostic, Graph, Lang, Layout, Message, Point, Pos, Rect, Segment, extent, polyline,
+    Diagnostic, Graph, Lang, Layout, Message, Point, Pos, Rect, Segment, Writing, extent, polyline,
 };
 
 use crate::font::{Font, Weight};
@@ -114,8 +114,9 @@ pub enum Shape {
 /// A text on one line, in the embedded font, set from the start of its
 /// baseline towards the right; to centre it, the caller measures it first
 /// with `Font::width`, so that no output depends on the viewer's measure.
-/// One character is one glyph, the pen moving by the advances alone: the
-/// text ends exactly where `Font::width` says.
+/// One character is one glyph, or the characters of an emoji, the pen moving
+/// by the advances alone: the text ends exactly where `Font::width` says. An
+/// emoji keeps its own colours, unless it is shown in the ink.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
     /// The start of the baseline, in absolute hundredths of a pixel.
@@ -280,7 +281,19 @@ impl Scene {
     /// the forms of that language, draws the characters Lato does not have,
     /// and its subsets are embedded beside those of Lato.
     pub fn svg_in(&self, style: &Style, lang: Option<Lang>) -> Result<String, Diagnostic> {
-        crate::svg::write(self, style, &read_fonts(self.texts(), lang)?)
+        let writing = Writing {
+            lang,
+            ..Writing::default()
+        };
+        self.svg_with(style, writing)
+    }
+
+    /// The SVG of a scene whose texts are written as a file declares: in a
+    /// language, as [`Scene::svg_in`] takes it, and with the emoji that no
+    /// selector follows shown in colour or in the ink. An emoji is drawn by
+    /// shapes, over its characters, which stay in the text, transparent.
+    pub fn svg_with(&self, style: &Style, writing: Writing) -> Result<String, Diagnostic> {
+        crate::svg::write(self, style, &read_fonts(self.texts(), writing)?)
     }
 
     /// The PNG of the scene, in greyscale, at `scale` pixels per pixel of
@@ -302,7 +315,24 @@ impl Scene {
         scale: i64,
         lang: Option<Lang>,
     ) -> Result<Vec<u8>, Diagnostic> {
-        crate::raster::render(self, style, scale, &read_fonts(self.texts(), lang)?)
+        let writing = Writing {
+            lang,
+            ..Writing::default()
+        };
+        self.png_with(style, scale, writing)
+    }
+
+    /// The PNG of a scene whose texts are written as a file declares, as
+    /// [`Scene::svg_with`] takes it. An emoji in colour comes in greys, like
+    /// the rest.
+    #[cfg(feature = "png")]
+    pub fn png_with(
+        &self,
+        style: &Style,
+        scale: i64,
+        writing: Writing,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        crate::raster::render(self, style, scale, &read_fonts(self.texts(), writing)?)
     }
 
     /// The texts the scene draws, in drawing order.
@@ -314,22 +344,22 @@ impl Scene {
     }
 }
 
-/// The weights of the fonts the drawn texts use, read for a language, every
+/// The weights of the fonts the drawn texts use, read for what a file declares, every
 /// character checked: the first one the fonts do not draw, in drawing order, is
 /// refused.
 pub(crate) fn read_fonts<'a>(
     texts: impl Iterator<Item = &'a Text>,
-    lang: Option<Lang>,
+    writing: Writing,
 ) -> Result<BTreeMap<Weight, Font>, Diagnostic> {
     let mut fonts: BTreeMap<Weight, Font> = BTreeMap::new();
     for text in texts {
         if let Entry::Vacant(entry) = fonts.entry(text.weight) {
-            entry.insert(Font::embedded_in(text.weight, lang)?);
+            entry.insert(Font::embedded_with(text.weight, writing)?);
         }
         if let Some(font) = fonts.get(&text.weight)
             && let Some(&uncovered) = font.uncovered(&text.text).first()
         {
-            return Err(uncovered.diagnostic(Pos::NONE));
+            return Err(font.refusal(&text.text, uncovered, Pos::NONE));
         }
     }
     Ok(fonts)

@@ -27,7 +27,7 @@ use std::process::ExitCode;
 
 use foregram_graph::json::{self, Kind, quote};
 use foregram_graph::{
-    Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Lang, Layout, Message, Metrics, file_report,
+    Catalog, Diagnostic, Graph, LAYOUT_FORMAT, Layout, Message, Metrics, Writing, file_report,
 };
 use foregram_layout::Options;
 use foregram_merise::{Cdm, Look};
@@ -318,10 +318,11 @@ fn check(out: Out, args: &[OsString]) -> u8 {
 
 /// Reads a document under the Merise notation, or returns every refusal in
 /// the order of the file: those of the notation, and the characters the
-/// fonts do not draw in the language of the file.
+/// fonts do not draw as the file declares its writing.
 fn read_cdm(document: &Document, file: &[u8]) -> Result<Cdm, Vec<Diagnostic>> {
     // Both weights cover the same characters: the regular one answers for both.
-    let font = Font::embedded_in(Weight::Regular, document.lang()).map_err(|diag| vec![diag])?;
+    let font =
+        Font::embedded_with(Weight::Regular, document.writing()).map_err(|diag| vec![diag])?;
     let missing = uncovered_text(&font, document, file);
     let mut diags = match Cdm::read(document) {
         Ok(cdm) if missing.is_empty() => return Ok(cdm),
@@ -361,8 +362,8 @@ fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnost
         });
         for value in element.label.iter().chain(properties) {
             for missing in font.uncovered(&value.text) {
-                let diag = missing.diagnostic(value.char_pos(file, missing.index));
-                let once = matches!(diag.code, "FNT002" | "FNT003");
+                let diag = font.refusal(&value.text, missing, value.char_pos(file, missing.index));
+                let once = matches!(diag.code, "FNT002" | "FNT003" | "FNT005");
                 if !once || diags.iter().all(|other| other.code != diag.code) {
                     diags.push(diag);
                 }
@@ -568,7 +569,7 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
     let Some(input) = load(out, arg, &mut status) else {
         return status;
     };
-    let (cdm, picture, lang) = match picture(&input.bytes, &drawing_name(arg)) {
+    let (cdm, picture, writing) = match picture(&input.bytes, &drawing_name(arg)) {
         Ok(drawn) => drawn,
         Err(diags) => {
             out.refuse(&input.name, &diags, &mut status);
@@ -576,9 +577,9 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
         }
     };
     let image = if svg {
-        picture.svg_in(lang).map(String::into_bytes)
+        picture.svg_with(writing).map(String::into_bytes)
     } else {
-        picture.png_in(scale, lang)
+        picture.png_with(scale, writing)
     };
     if write_image(out, image_path, image, &mut status) {
         let message = Message::new("cli.drawn")
@@ -590,24 +591,24 @@ fn draw(out: Out, arg: &OsStr, image_path: &Path, scale: i64) -> u8 {
 }
 
 /// From the bytes of a source file to its picture, with the model it shows
-/// and the language its texts are in.
+/// and how its texts are written.
 /// The first stage that refuses stops the others, with all its refusals.
-fn picture(file: &[u8], name: &str) -> Result<(Cdm, Picture, Option<Lang>), Vec<Diagnostic>> {
+fn picture(file: &[u8], name: &str) -> Result<(Cdm, Picture, Writing), Vec<Diagnostic>> {
     let document = Document::parse(file)?;
     // `merise` is the only notation the format knows: any other is refused
     // by the reading (`SRC016`).
     document.require_notation().map_err(|diag| vec![diag])?;
     let cdm = read_cdm(&document, file)?;
-    let drawing = cdm.lower_in(
+    let drawing = cdm.lower_with(
         name,
         document.direction(),
-        document.lang(),
+        document.writing(),
         &Look::default(),
     )?;
     let layout = foregram_layout::layout(&drawing.graph, &Options::default())?;
     debug_assert_eq!(layout.check(&drawing.graph), []);
     let picture = drawing.picture(&layout).map_err(|diag| vec![diag])?;
-    Ok((cdm, picture, document.lang()))
+    Ok((cdm, picture, document.writing()))
 }
 
 /// The name of a drawing, which titles it: that of its file, without the
