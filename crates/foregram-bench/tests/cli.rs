@@ -7,7 +7,7 @@
 
 use std::process::{Command, Output};
 
-use foregram_graph::Graph;
+use foregram_graph::{Graph, Layout};
 
 fn run(args: &[&str]) -> (i32, String, String) {
     let Output {
@@ -312,8 +312,9 @@ fn a_cache_without_its_corpora_exits_two() {
 
 // ------------------------------------------------------------------- MCD
 
-/// The versioned in-house corpus, and what each model must yield, counted
-/// by hand in the `.mcd`: entities plus associations, links.
+/// The versioned in-house corpus in the seed format, and what each model
+/// must yield, counted by hand in the `.mcd`: entities plus associations,
+/// links.
 const IN_HOUSE: [(&str, usize, usize); 4] = [
     ("commande.mcd", 10 + 9, 18),
     ("employe.mcd", 2 + 4, 8),
@@ -341,6 +342,44 @@ fn every_in_house_model_converts_to_a_valid_graph() {
         let graph = Graph::parse(out.as_bytes()).unwrap();
         assert_eq!(graph.all_nodes().len(), nodes, "{name}");
         assert_eq!(graph.edges.len(), edges, "{name}");
+    }
+}
+
+/// The bar measures the source files; their twins in the seed format say
+/// the same model, so both give the same graph, sizes included. The layout
+/// of the own engine carries positions, routes and labels: it is the same
+/// only if the graphs are.
+#[test]
+fn the_source_files_of_the_in_house_corpus_give_the_graphs_of_their_twins() {
+    let corpus = format!("{}/../../corpus/mcd", env!("CARGO_MANIFEST_DIR"));
+    let nowhere = scratch("twins").join("no-cache").display().to_string();
+    for (name, nodes, edges) in IN_HOUSE {
+        let seed = format!("{corpus}/{name}");
+        let source = seed.replace(".mcd", ".fg");
+        let [from_seed, from_source] = [&seed, &source].map(|path| {
+            let (code, out, err) = run(&["layout", "foregram", &nowhere, path]);
+            assert_eq!(code, 0, "{path}: {err}");
+            out
+        });
+        assert_eq!(from_seed, from_source, "{name}");
+        let layout = Layout::parse(from_source.as_bytes()).unwrap();
+        assert_eq!((layout.nodes.len(), layout.edges.len()), (nodes, edges));
+    }
+}
+
+#[test]
+fn a_refused_source_file_is_refused_with_the_codes_of_the_product() {
+    let dir = scratch("fg-refused");
+    let nowhere = dir.join("no-cache").display().to_string();
+    for (text, code) in [
+        ("entity A {\n  #id\n}\n", "SRC018"),
+        ("@notation merise\n\nentity A {\n  id\n}\n", "MER009"),
+        ("@notation merise\n\nentity A {\n", "SRC"),
+    ] {
+        let path = write(&dir.join("bad.fg"), text);
+        let (status, out, err) = run(&["layout", "foregram", &nowhere, &path]);
+        assert_eq!((status, out.as_str()), (1, ""), "{err}");
+        assert!(err.contains(&format!("error[{code}")), "{err}");
     }
 }
 
@@ -579,7 +618,7 @@ fn the_own_engine_needs_no_cache_and_replays_its_frozen_layouts() {
         ("cache/rome/r2.graphml", "rome/r2"),
         ("cache/north/n1.graphml", "north/n1"),
         ("cache/elk-models/e2.elkt", "elk-models/e2"),
-        ("mcd/gestpret.mcd", "mcd/gestpret"),
+        ("mcd/gestpret.fg", "mcd/gestpret"),
     ] {
         let graph = board_data(graph);
         let (code, stdout, err) = run(&["layout", "foregram", &nowhere, &graph]);

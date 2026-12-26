@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Maxime MARCONATO (MaaaX / EPOCH84)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The surface of `foregram-merise` is listed here, before it is frozen
-//! like those of the other product crates. This test reads `src/lib.rs` and
+//! The surface of `foregram-merise` is frozen from version 0.1.0 on, like
+//! those of the other product crates. This test reads `src/lib.rs` and
 //! compares what it exports — `pub use`, `pub mod`, `pub fn`, `pub const` —
 //! with the list below. A name added, removed or renamed fails here, so
 //! that the change is a decision and not a side effect.

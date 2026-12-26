@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod board;
+mod cdm;
 mod elk;
 mod elkt;
 mod engine;
@@ -119,6 +120,7 @@ fn import_any(path: &Path, bytes: &[u8]) -> Result<Graph, Vec<Diagnostic>> {
     match path.extension().and_then(|e| e.to_str()) {
         Some("graphml") => graphml::import(&name, bytes, graphml::NODE_SIZE),
         Some("elkt") => elk::import(&name, bytes).map(|imported| imported.graph),
+        Some("fg") => cdm::import(&name, bytes),
         Some("mcd") => mcd::import(&name, bytes),
         _ => Graph::parse(bytes),
     }
@@ -130,7 +132,7 @@ const LAYOUT_CORPORA: [(&str, &str); 4] = [
     ("rome", "graphml"),
     ("north", "graphml"),
     ("elk-models", "elkt"),
-    ("../mcd", "mcd"),
+    ("../mcd", "fg"),
 ];
 
 /// Places every graph of the corpora with an engine of the benchmark. Layouts
@@ -286,7 +288,7 @@ fn import_elkt(path: &Path) -> u8 {
     status
 }
 
-/// Converts an MCD and writes the resulting graph, in its canonical form, on
+/// Converts an MCD of the seed format and writes the resulting graph, in its canonical form, on
 /// standard output.
 fn import_mcd(path: &Path) -> u8 {
     let mut status = VALID;

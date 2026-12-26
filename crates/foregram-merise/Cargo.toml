@@ -22,6 +22,8 @@ foregram-render = { path = "../foregram-render" }
 foregram-source = { path = "../foregram-source" }
 
 [dev-dependencies]
+# The example lays the graph out with the product's engine.
+foregram-layout = { path = "../foregram-layout" }
 # The tests draw the PNG and read it back.
 foregram-render = { path = "../foregram-render", features = ["png"] }
 png = "0.18.1"

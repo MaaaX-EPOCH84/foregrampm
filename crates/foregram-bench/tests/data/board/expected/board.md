@@ -26,4 +26,4 @@ Each row is one graph as each engine lays it out, drawn with the same neutral lo
 
 | graph | dot | elk | foregram |
 |---|---|---|---|
-| `mcd/gestpret.mcd`<br>regular sample | ![dot](svg/dot/mcd/gestpret.svg)<br>crossings 0 · bends 0 | ![elk](svg/elk/mcd/gestpret.svg)<br>crossings 0 · bends 2 | ![foregram](svg/foregram/mcd/gestpret.svg)<br>crossings 0 · bends 1 |
+| `mcd/gestpret.fg`<br>regular sample | ![dot](svg/dot/mcd/gestpret.svg)<br>crossings 0 · bends 0 | ![elk](svg/elk/mcd/gestpret.svg)<br>crossings 0 · bends 2 | ![foregram](svg/foregram/mcd/gestpret.svg)<br>crossings 0 · bends 1 |

@@ -27,11 +27,16 @@
 //!
 //! # Public surface
 //!
-//! Held by `tests/api.rs`, which lists every exported name.
+//! This is the contract frozen for the callers of the library, from version
+//! 0.1.0 on. It is held by `tests/api.rs`, which lists every exported name:
+//! adding one means adding it there.
+//! The layouts themselves are not frozen: a better algorithm changes them,
+//! and [`ENGINE_VERSION`] with them.
 //!
 //! - **Layout**: [`layout`], which returns the layout or every refusal.
 //! - **Options**: [`Options`], the gaps of the drawing, whose default is
-//!   the documented one. Its fields are public.
+//!   the documented one. Its fields are public, so that a caller sets the
+//!   gaps it wants; adding a field is therefore a change of the contract.
 //! - **Identity**: [`ENGINE_NAME`] and [`ENGINE_VERSION`], written in
 //!   every layout.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of

@@ -34,17 +34,22 @@
 //!
 //! # Public surface
 //!
-//! Held by `tests/api.rs`, which lists every exported name.
+//! This is the contract frozen for the callers of the library, from version
+//! 0.1.0 on. It is held by `tests/api.rs`, which lists every exported name:
+//! adding one means adding it there.
 //!
 //! - **Model**: [`Cdm`], [`Entity`], [`Association`], [`Property`],
 //!   [`Link`], [`Cardinality`]. Their fields are public, like those of the
-//!   source document.
+//!   source document, so that a caller can build a model by hand; adding a
+//!   field is therefore a change of the contract.
 //! - **Reading**: `Cdm::read`, which returns the model or every refusal of
 //!   the file, never a partial model.
 //! - **Lowering**: `Cdm::lower`, which returns a [`Drawing`] — the graph,
 //!   a [`TextBox`] per node and a [`Line`] per cardinality — or every
 //!   refusal; [`Look`], every size and colour of the drawing, whose
-//!   default is the documented one. Their fields are public.
+//!   default is the documented one. Their fields are public, under the same
+//!   rule; the values of the default look are not frozen, they belong to
+//!   `docs/merise.md`.
 //! - **Drawing**: `Drawing::picture`, from a checked layout of its graph to
 //!   a `Picture` of `foregram-render`.
 //! - **Refusals**: the `Diagnostic`, `Pos` and catalogues of

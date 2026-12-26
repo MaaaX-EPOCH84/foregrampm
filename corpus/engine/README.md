@@ -10,24 +10,24 @@ that is the stage "Layout engine". The engine is described in the section
 "Layout engine" of `docs/exchange-format.md`, the measures in "Metrics",
 the board in "Board and report".
 
+Recorded again on 2026-12-23, from the run that recorded the bar again, with
+the same engine, version 1: the in-house models are now read from their
+source files, their boxes sized from their text. Their four layouts per
+engine, their drawings and their figures changed; every layout and every
+measure of Rome, North and elk-models is the same as on 2026-12-15.
+
 | File | Content |
 |---|---|
 | `report.md` | The report as `board` wrote it: per corpus, graphs laid out and refused by each of the three engines, four statistics per measure, and one paired comparison per pair of engines, on the graphs both laid out |
 | `digest.txt` | One SHA-256 per group of files of that run, from `corpus/fingerprint.sh digest`; a new run that gives the same lines reproduces these figures |
 
-## The bar has not moved
+## Beside the bar
 
-The layouts and the drawings of the two references are the bytes of the
-bar: the lines `layouts/dot`, `layouts/elk`, `svg/dot` and `svg/elk` of
-`digest.txt` are those of `corpus/bar/digest.txt`. The sample of the board
-is still chosen between the two references alone, so the own engine adds
-its column and takes no row away.
-
-`board.md`, `metrics.json` and `report.md` now carry three engines, so
-their three lines differ from the bar's, which was recorded with two: the
-check of `corpus/bar/README.md` holds on the four groups above, and the
-bar will be recorded again, with its report, at the end of the stage
-"Merise CDM".
+`report.md` and `digest.txt` are, for now, the very files of `corpus/bar/`:
+one run recorded both. They part when the version of the engine changes:
+this directory is then recorded again, and the bar stays. The sample of the
+board is chosen between the two references alone, so the own engine adds its
+column and takes no row away.
 
 ## What the engine lays out, and what it refuses
 
@@ -75,10 +75,10 @@ and is what the stage "Layout engine" is for.
 
 ## The in-house models
 
-The four `corpus/mcd/` models are still read here from their `.mcd` twins,
-with the provisional node sizes of that import. Lowered from their source
-files, with boxes sized from their text, they will be measured again when
-the bar is recorded again.
+The four `corpus/mcd/` models are measured as `foregram draw` lays them out.
+The own engine has the crossings of ELK on each, seven fewer than dot in
+total, the fewest label overlaps of the three (11, against 14 for dot and 30
+for ELK), and the largest area on each.
 
 ## Checking these figures
 
@@ -90,7 +90,7 @@ corpus/fingerprint.sh digest sums.txt | diff - corpus/engine/digest.txt
 ```
 
 No difference means the run reproduces these figures byte for byte, and
-with them the four groups of the bar. The own engine alone needs no cache
+with them, for now, the bar. The own engine alone needs no cache
 of engines and no Java: `layout-corpus foregram` lays the corpora out in
 some twenty seconds. These figures are recorded again when the engine's
 version changes; the note above then says what changed.

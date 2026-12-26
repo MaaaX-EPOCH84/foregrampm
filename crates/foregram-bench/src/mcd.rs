@@ -22,27 +22,14 @@
 //! block, link in an entity, duplicate block, link to something that is not
 //! an entity, association with fewer than two links.
 //!
-//! The graph: one node per entity and per association, in file order;
-//! one link from the entity to the association for each link line, the
+//! The blocks become the model of the Merise notation, and the graph is the
+//! one that model is lowered to, the same as that of a source file `.fg`:
+//! one node per entity and per association, in file order, sized from its
+//! text; one link from the entity to the association for each link line, the
 //! cardinality as a label against the entity; direction `right`, the seed's.
-//! Sizes follow a provisional rule, for lack of an embedded font:
-//! see [`text_box`].
 
-use foregram_graph::{Anchor, Diagnostic, Direction, Edge, Graph, Label, Message, Node, Pos, Size};
-
-/// Advance of one character, in hundredths of a pixel: 7 px, an average of Lato
-/// at size 11. Provisional: the metrics of the embedded font will
-/// replace it (P6).
-pub const ADVANCE: i64 = 700;
-/// Height of a line of text: 18 px.
-pub const LINE: i64 = 1800;
-/// Margin around a node's text, on each side: 8 px.
-pub const MARGIN: i64 = 800;
-/// Margin around a cardinality, left and right: 2 px.
-pub const LABEL_MARGIN: i64 = 200;
-
-/// The cardinalities the seed accepts.
-const CARDINALITIES: [&str; 4] = ["0,1", "0,n", "1,1", "1,n"];
+use foregram_graph::{Diagnostic, Direction, Graph, Message, Pos};
+use foregram_merise::{Association, Cardinality, Cdm, Entity, Look, Property};
 
 /// Reads an MCD. `name` becomes the graph's name.
 ///
@@ -68,11 +55,9 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Graph, Vec<Diagnostic>> {
     let blocks = parse(text, &mut diags);
     check(&blocks, &mut diags);
     if diags.is_empty() {
-        let graph = build(name, &blocks);
-        diags = graph.validate();
-        if diags.is_empty() {
-            return Ok(graph);
-        }
+        return model(&blocks)
+            .lower(name, Some(Direction::Right), &Look::default())
+            .map(|drawing| drawing.graph);
     }
     diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
     Err(diags)
@@ -87,14 +72,14 @@ enum Kind {
 struct Block<'t> {
     kind: Kind,
     name: &'t str,
-    props: Vec<&'t str>,
+    props: Vec<Property>,
     links: Vec<Link<'t>>,
     pos: Pos,
 }
 
 struct Link<'t> {
     target: &'t str,
-    cardinality: &'t str,
+    cardinality: Cardinality,
     pos: Pos,
 }
 
@@ -152,24 +137,29 @@ fn parse<'t>(text: &'t str, diags: &mut Vec<Diagnostic>) -> Vec<Block<'t>> {
         };
         let parts: Vec<&str> = item.split_whitespace().collect();
         match parts[..] {
-            [target, cardinality] if CARDINALITIES.contains(&cardinality) => {
-                if block.kind == Kind::Entity {
-                    let message = Message::new("MCD004").text("name", block.name);
-                    diags.push(Diagnostic::new(at, message));
-                } else {
-                    block.links.push(Link {
-                        target,
-                        cardinality,
-                        pos: at,
-                    });
+            [prop] => {
+                block.props.push(property(prop, at));
+                continue;
+            }
+            [target, word] => {
+                if let Some(cardinality) = Cardinality::from_word(word) {
+                    if block.kind == Kind::Entity {
+                        let message = Message::new("MCD004").text("name", block.name);
+                        diags.push(Diagnostic::new(at, message));
+                    } else {
+                        block.links.push(Link {
+                            target,
+                            cardinality,
+                            pos: at,
+                        });
+                    }
+                    continue;
                 }
             }
-            [prop] => block.props.push(prop),
-            _ => {
-                let message = Message::new("MCD005").text("text", item);
-                diags.push(Diagnostic::new(at, message));
-            }
+            _ => {}
         }
+        let message = Message::new("MCD005").text("text", item);
+        diags.push(Diagnostic::new(at, message));
     }
     blocks
 }
@@ -201,89 +191,56 @@ fn check(blocks: &[Block], diags: &mut Vec<Diagnostic>) {
     }
 }
 
-fn build(name: &str, blocks: &[Block]) -> Graph {
-    let nodes = blocks
-        .iter()
-        .map(|block| {
-            let mut lines = vec![block.name];
-            lines.extend(block.props.iter().map(|p| p.strip_prefix('#').unwrap_or(p)));
-            Node {
-                id: block.name.to_string(),
-                size: Some(text_box(&lines)),
-                layer: None,
-                order: None,
-                padding: None,
-                ports_ordered: false,
-                ports: Vec::new(),
-                children: Vec::new(),
-                pos: block.pos,
-            }
-        })
-        .collect();
+/// A property line: a leading `#` marks the identifier.
+fn property(text: &str, pos: Pos) -> Property {
+    let bare = text.strip_prefix('#');
+    Property {
+        name: bare.unwrap_or(text).to_string(),
+        identifier: bare.is_some(),
+        pos,
+    }
+}
 
-    let mut edges = Vec::new();
-    for block in blocks.iter().filter(|b| b.kind == Kind::Association) {
-        for (index, link) in block.links.iter().enumerate() {
-            // A reflexive association links the same entity twice: the
-            // second occurrence takes the suffix `.2`, and so on.
-            let rank = block.links[..=index]
-                .iter()
-                .filter(|l| l.target == link.target)
-                .count();
-            let id = if rank == 1 {
-                format!("{}.{}", block.name, link.target)
-            } else {
-                format!("{}.{}.{rank}", block.name, link.target)
-            };
-            edges.push(Edge {
+/// The blocks, once checked, as a model of the notation.
+fn model(blocks: &[Block]) -> Cdm {
+    let mut cdm = Cdm::default();
+    for block in blocks {
+        let id = block.name.to_string();
+        let properties = block.props.clone();
+        match block.kind {
+            Kind::Entity => cdm.entities.push(Entity {
                 id,
-                source: link.target.to_string(),
-                target: block.name.to_string(),
-                source_port: None,
-                target_port: None,
-                source_side: None,
-                target_side: None,
-                labels: vec![label(link.cardinality)],
-                pos: link.pos,
-            });
+                label: None,
+                properties,
+                pos: block.pos,
+                id_pos: block.pos,
+            }),
+            Kind::Association => cdm.associations.push(Association {
+                id,
+                label: None,
+                properties,
+                links: block
+                    .links
+                    .iter()
+                    .map(|link| foregram_merise::Link {
+                        entity: link.target.to_string(),
+                        cardinality: link.cardinality,
+                        pos: link.pos,
+                        cardinality_pos: link.pos,
+                    })
+                    .collect(),
+                pos: block.pos,
+                id_pos: block.pos,
+            }),
         }
     }
-
-    Graph {
-        name: name.to_string(),
-        direction: Some(Direction::Right),
-        nodes,
-        edges,
-        pos: Pos { line: 1, col: 1 },
-    }
-}
-
-/// A node's box: the longest line in code points times
-/// [`ADVANCE`], the number of lines times [`LINE`], and [`MARGIN`] all
-/// around. Provisional rule, to be replaced by measuring the text with the
-/// embedded font.
-pub fn text_box(lines: &[&str]) -> Size {
-    let widest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    let widest = i64::try_from(widest).unwrap_or(i64::MAX / ADVANCE);
-    let count = i64::try_from(lines.len()).unwrap_or(i64::MAX / LINE);
-    Size {
-        width: widest * ADVANCE + 2 * MARGIN,
-        height: count * LINE + 2 * MARGIN,
-    }
-}
-
-/// A cardinality, against the entity: the source of the link.
-fn label(cardinality: &str) -> Label {
-    let chars = i64::try_from(cardinality.chars().count()).unwrap_or(0);
-    Label {
-        width: chars * ADVANCE + 2 * LABEL_MARGIN,
-        height: LINE,
-        at: Anchor::Source,
-    }
+    cdm
 }
 
 #[cfg(test)]
 mod tests {
+    use foregram_graph::Anchor;
+
     use super::*;
 
     fn refusals(text: &str) -> Vec<(&'static str, u32, u32)> {
@@ -312,31 +269,13 @@ mod tests {
         let graph = import("gestpret", GESTPRET.as_bytes()).unwrap();
         assert_eq!(graph.name, "gestpret");
         assert_eq!(graph.direction, Some(Direction::Right));
-        let nodes: Vec<(&str, Size, Pos)> = graph
-            .nodes
-            .iter()
-            .map(|n| (n.id.as_str(), n.size.unwrap(), n.pos))
-            .collect();
-        let size = |width, height| Size { width, height };
+        let nodes: Vec<(&str, Pos)> = graph.nodes.iter().map(|n| (n.id.as_str(), n.pos)).collect();
         assert_eq!(
             nodes,
             [
-                // “id_membre”, 9 code points without the `#`, on 3 lines.
-                (
-                    "MEMBRE",
-                    size(9 * 700 + 1600, 3 * 1800 + 1600),
-                    Pos { line: 2, col: 1 }
-                ),
-                (
-                    "MATERIEL",
-                    size(11 * 700 + 1600, 2 * 1800 + 1600),
-                    Pos { line: 6, col: 1 }
-                ),
-                (
-                    "PRET",
-                    size(9 * 700 + 1600, 2 * 1800 + 1600),
-                    Pos { line: 9, col: 1 }
-                ),
+                ("MEMBRE", Pos { line: 2, col: 1 }),
+                ("MATERIEL", Pos { line: 6, col: 1 }),
+                ("PRET", Pos { line: 9, col: 1 }),
             ]
         );
         let edges: Vec<(&str, &str, &str, Pos)> = graph
@@ -356,11 +295,34 @@ mod tests {
                 ),
             ]
         );
-        let label = &graph.edges[0].labels[0];
+        assert_eq!(graph.edges[0].labels[0].at, Anchor::Source);
+    }
+
+    #[test]
+    fn the_graph_is_that_of_the_same_model_in_a_source_file() {
+        let source = "@notation merise\n@direction right\n\n\
+            entity MEMBRE {\n  #id_membre\n  nom\n}\n\n\
+            entity MATERIEL {\n  #id_materiel\n}\n\n\
+            association PRET {\n  date_pret\n  MEMBRE 0,n\n  MATERIEL 1,1\n}\n";
+        let seed = import("g", GESTPRET.as_bytes()).unwrap();
+        let lowered = crate::cdm::import("g", source.as_bytes()).unwrap();
+        assert_eq!(seed.to_json(), lowered.to_json());
+        // Sized from the text: an identifier is wider than a plain property
+        // of the same characters, being in bold.
+        let width = |text: &str| {
+            let graph = import("g", text.as_bytes()).unwrap();
+            graph.nodes[0].size.unwrap().width
+        };
+        assert!(width("entite A\n  #immatriculation\n") > width("entite A\n  immatriculation\n"));
+    }
+
+    #[test]
+    fn a_character_the_font_does_not_draw_is_refused_at_its_line() {
         assert_eq!(
-            (label.width, label.height, label.at),
-            (2500, 1800, Anchor::Source)
+            refusals("entite A\n  #id\n  \u{6f22}\n"),
+            [("FNT001", 3, 3)]
         );
+        assert_eq!(refusals("entite \u{6f22}\n  #id\n"), [("FNT001", 1, 1)]);
     }
 
     #[test]

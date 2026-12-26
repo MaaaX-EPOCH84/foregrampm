@@ -626,10 +626,19 @@ ELK import:
 
 ## Importing a conceptual data model
 
-The in-house corpus is made of Merise conceptual data models (CDM),
-written in the small text format of the first prototype, `.mcd`; they are
-in `corpus/mcd/`. Models that cannot be published stay in `corpus/local/`,
-which Git ignores.
+The in-house corpus is made of Merise conceptual data models (CDM), in
+`corpus/mcd/`. Each is there twice: as a source file, `.fg`, and in the
+small text format of the first prototype, `.mcd`. Models that cannot be
+published stay in `corpus/local/`, which Git ignores.
+
+**The benchmark measures the source files.** `layout`, `layout-corpus` and
+`board` read a `.fg` as `foregram draw` does — the [source
+format](source-format.md), then the [Merise notation](merise.md), then its
+[lowering](merise.md#lowering-to-a-graph) with the default look — and lay
+out the graph the product lays out, each box sized from its text. The
+refusals are those of the product.
+
+The seed format is still converted:
 
 ```
 foregram-bench mcd <file.mcd>
@@ -655,6 +664,8 @@ A cardinality is `0,1`, `0,n`, `1,1` or `1,n`.
 
 The conversion:
 
+- the blocks become the model of the Merise notation, which is lowered like
+  that of a source file: both twins of a model give the same graph;
 - the graph is named after the file, without `.mcd`; its `direction` is
   `right`;
 - every entity and every association is a node, named as written, in file
@@ -664,11 +675,9 @@ The conversion:
   twice, and the second edge is named `ASSOCIATION.ENTITY.2`;
 - the cardinality is a label against the entity (`at: source`).
 
-Sizes follow a provisional rule, until text is measured with the embedded
-font: a node is as wide as its longest line (its name or a property,
-without `#`) at 7 pixels per character, as high as its lines at 18 pixels
-each, plus 8 pixels of margin on every side; a cardinality is 7 pixels per
-character plus 2 on each side, 18 pixels high.
+Sizes are those of the lowering: the text measured with the embedded font,
+at the sizes and margins of the default look. A character the font does not
+draw is refused (`FNT001`), at the line that holds it.
 
 ### Codes
 
@@ -706,7 +715,7 @@ foregram-bench layout-corpus <engine> <cache> <out>
 
 `<engine>` is `dot` or `elk` — or `foregram`, the product's own engine,
 described in the next section and run the same way. `layout` takes one graph — a `.graph.json`, or
-a `.graphml`, `.elkt` or `.mcd` file converted on the fly —, lays it out and
+a `.graphml`, `.elkt`, `.fg` or `.mcd` file converted on the fly —, lays it out and
 writes the layout on the standard output, in canonical form, refused or not;
 refusals go on the error output. `layout-corpus` lays out every graph of Rome,
 North, elk-models and the in-house corpus, writes each layout under
@@ -927,7 +936,7 @@ foregram metrics <graph.json> <layout.json>...
 ```
 
 The command checks each layout against the graph and writes one line per
-measure. A `.graphml`, `.elkt` or `.mcd` graph is converted first by the
+measure. A `.graphml`, `.elkt` or `.mcd` file is converted first by the
 benchmark, then read from the standard input. A layout that fails the check is refused, not measured. All
 numbers are integers: lengths in hundredths of a pixel, areas in square
 hundredths, ratios in thousandths. The same layout gives the same numbers on
@@ -1259,11 +1268,11 @@ engines, its `digest.txt`, and a `README.md` that dates the run and says
 what the engine refuses. They are recorded again whenever the version of
 the engine changes.
 
-Since `board` runs three engines, its `report.md`, `metrics.json` and
-`board.md` are no longer those of the bar, which was recorded with two.
-Until the bar is recorded again, a run reproduces it on the four groups
-that hold the references — `layouts/dot`, `layouts/elk`, `svg/dot` and
-`svg/elk` — whose lines are the same in both `digest.txt`.
+The bar and these figures come from the same run, with the three engines, so a run
+that reproduces one reproduces the other. When the version of the engine
+changes, `corpus/engine/` moves and the bar does not: the groups
+`layouts/dot`, `layouts/elk`, `svg/dot` and `svg/elk` of the digest are then
+the ones to compare with the bar.
 
 ## Determinism
 

@@ -14,11 +14,21 @@ its two drawings and its rows of `metrics.json` and of the `mcd` table of
 `report.md` changed, nothing else. Every other file of the run is the same,
 byte for byte, as in the run of 2026-10-14, and `refused.txt` is unchanged.
 
+Recorded again on 2026-12-23, at the end of the stage "Merise CDM", with
+OpenJDK 21.0.13.1. Two things changed. The in-house models are read from
+their source files, `.fg`, each box sized from its text with the embedded
+font, where the provisional rule of the import counted 7 px per character.
+And the run has a third engine, ForegramPM's own, version 1, which `board`
+has laid out since 2026-12-15: it is in the report and in the digest, and it
+is not part of the bar — the references to beat are still `dot` and ELK. On
+Rome, North and elk-models the layouts of both references are the same, byte
+for byte, as in the run of 2026-10-14, and `refused.txt` is unchanged.
+
 | File | Content |
 |---|---|
-| `report.md` | The report as `board` wrote it: per corpus, graphs laid out and refused by each engine, four statistics per measure, and the paired comparison on the graphs both engines laid out |
+| `report.md` | The report as `board` wrote it: per corpus, graphs laid out and refused by each engine, four statistics per measure, and one paired comparison per pair of engines, on the graphs both laid out |
 | `digest.txt` | One SHA-256 per group of files of that run, from `corpus/fingerprint.sh digest`; a new run that gives the same lines reproduces the bar |
-| `refused.txt` | Every graph an engine refused, with the codes and their counts, one line per engine and graph, taken from the `refused` entries of `metrics.json` |
+| `refused.txt` | Every graph a reference refused, with the codes and their counts, one line per engine and graph, taken from the `refused` entries of `metrics.json` |
 
 ## What is out, and why
 
@@ -46,9 +56,9 @@ better nor worse than the other.
 
 ## The in-house models
 
-The four `corpus/mcd/` models carry the provisional node sizes of their
-import (longest line × fixed advance). They will be re-recorded when the
-compiler measures text with the embedded font, in the stage "Merise CDM".
+The four `corpus/mcd/` models are measured as the product lays them out:
+their `.fg` files, read and lowered as `foregram draw` does, with the default
+look. A change of that look changes their sizes, hence their lines here.
 
 ## The rule the engine starts from
 
@@ -75,6 +85,14 @@ corpus/fingerprint.sh sums corpus/board > sums.txt
 corpus/fingerprint.sh digest sums.txt | diff - corpus/bar/digest.txt
 ```
 
-No difference means the run reproduces the bar byte for byte. The bar is
-recorded again when the manifest pins another engine version, when a corpus
-changes, or when a measure changes; `report.md` then says which.
+No difference means the run reproduces the bar byte for byte. The digest
+also covers the own engine, at version 1: once that version changes, the
+lines `board.md`, `metrics.json`, `report.md`, `layouts/foregram` and
+`svg/foregram` differ, and the bar is held by the four lines of the
+references, `layouts/dot`, `layouts/elk`, `svg/dot` and `svg/elk`. The three
+engines can also run at the same time, `layout-corpus` once per engine into
+one directory, then `board` with `--layouts`: the bytes are the same.
+
+The bar is recorded again when the manifest pins another version of a
+reference, when a corpus changes, when the look that sizes the in-house
+models changes, or when a measure changes; a dated note above says which.

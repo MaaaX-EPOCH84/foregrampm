@@ -98,17 +98,17 @@ canonical form), `foregram-merise` (the Merise notation, from a source
 document to a conceptual data model, from the model to a graph sized from
 its text, and from its layout to a picture) and `foregram-layout` (the
 layout engine: a flat graph in, its layout out, in integers). The public
-surface of the first three is frozen from **version 0.1.0** on, those of
-`foregram-merise` and `foregram-layout` are listed and will be frozen with
-the conceptual data model: each crate documents it at the top of its
-`src/lib.rs`, `cargo doc` renders it, and a test (`tests/api.rs`) lists
-every exported name, so that a new `pub` is a decision. One example per
-frozen crate shows the whole path, bytes in, values out:
+surface of the five is frozen from **version 0.1.0** on: each crate
+documents it at the top of its `src/lib.rs`, `cargo doc` renders it, and a
+test (`tests/api.rs`) lists every exported name, so that a new `pub` is a
+decision. One example per crate shows its whole path, bytes in, values out;
+that of `foregram-merise` goes from a source file to its drawing:
 
 ```
 cargo run -p foregram-graph --example measure
 cargo run -p foregram-render --example draw > components.svg
 cargo run -p foregram-source --example read
+cargo run -p foregram-merise --example diagram > gestpret.svg
 cargo run -p foregram-layout --example place > fork.layout.json
 ```
 
