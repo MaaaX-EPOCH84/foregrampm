@@ -347,9 +347,8 @@ fn with_counts(message: Message, cdm: &Cdm) -> Message {
 /// drawing shows: the label of each entity and association, and each of
 /// their properties — a content line of one value. Identifiers, link
 /// targets and cardinalities are ASCII by their own rules. Each character
-/// is refused where it stands in the file; of those that only lack a
-/// language, or a font this build does not hold, the first alone: one
-/// directive, or one other build, answers for all of them.
+/// is refused where it stands in the file; of those that one answer
+/// settles, a language or a script for instance, the first alone.
 fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnostic> {
     let mut diags: Vec<Diagnostic> = Vec::new();
     for element in &document.elements {
@@ -362,14 +361,12 @@ fn uncovered_text(font: &Font, document: &Document, file: &[u8]) -> Vec<Diagnost
         });
         for value in element.label.iter().chain(properties) {
             for missing in font.uncovered(&value.text) {
-                let diag = font.refusal(&value.text, missing, value.char_pos(file, missing.index));
-                let once = matches!(diag.code, "FNT002" | "FNT003" | "FNT005");
-                if !once || diags.iter().all(|other| other.code != diag.code) {
-                    diags.push(diag);
-                }
+                let pos = value.char_pos(file, missing.index);
+                diags.push(font.refusal(&value.text, missing, pos));
             }
         }
     }
+    Font::first_refusals(&mut diags);
     diags
 }
 

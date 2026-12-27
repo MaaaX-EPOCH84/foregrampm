@@ -363,7 +363,10 @@ Identifiers, link targets and cardinalities are ASCII by their own rules.
 A character the fonts do not draw is refused with `FNT001`, at the
 column where it stands, the escapes of a string counted as written; a
 combining mark is refused too, the precomposed letter being the way to
-write it. A character that takes the CJK font, in a file that declares no
+write it. A script written from right to left, or that needs shaping —
+Arabic, Hebrew, Devanagari, Thai and others — is refused with `FNT006`, once,
+at its first character: see
+[Scripts left out](exchange-format.md#scripts-left-out). A character that takes the CJK font, in a file that declares no
 `@lang`, is refused with `FNT002`: the first of the file alone, one
 directive answering for all of them. An emoji its font does not have is
 refused with `FNT004`, at the first of its characters. These refusals come with those of
@@ -380,7 +383,7 @@ entity CLIENT "Client 客户 ก" {
 
 ```
 font.fg:3:23: error[FNT002]: character U+5BA2 takes the CJK font, whose forms depend on the language: `@lang` declares one of `ja`, `zh-Hans`, `zh-Hant`, `ko`
-font.fg:3:26: error[FNT001]: character U+0E01 is not in the embedded fonts
+font.fg:3:26: error[FNT006]: the Thai script is not drawn, first at character U+0E01: the shape or the place of its letters depends on their neighbours
 font.fg:5:7: error[FNT001]: combining mark U+0301 cannot be placed without shaping: write the precomposed character
 font.fg: refused (3 errors)
 ```
@@ -494,7 +497,7 @@ characters — or two that make the identifier of an edge longer — and a
 box larger than its coordinates allow are refused with the code of the
 exchange format, `SCH007` or `SCH008`, at the element or the link. A
 character the fonts do not draw is refused with the codes of `check`,
-`FNT001` to `FNT005`, but at the element for a name and at the property, the lowering
+`FNT001` to `FNT006`, but at the element for a name and at the property, the lowering
 having the model and no longer the file.
 
 ## Drawing

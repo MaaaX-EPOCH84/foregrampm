@@ -650,7 +650,7 @@ fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
         .collect();
     assert_eq!(places.len(), 3);
     assert_eq!(places[0].0, MISSING);
-    assert_eq!(places[1].0, "FNT001");
+    assert_eq!(places[1].0, "FNT006");
     assert_eq!(places[2].0, "FNT001.combining");
 
     // They come with the refusals of the notation, in the order of the file.
@@ -662,9 +662,32 @@ fn a_character_the_font_does_not_draw_is_refused_where_it_stands() {
         .filter_map(|l| l.split("error[").nth(1))
         .map(|rest| &rest[..6])
         .collect();
-    assert_eq!(codes, ["MER007", "FNT001", MISSING], "{err}");
+    assert_eq!(codes, ["MER007", "FNT006", MISSING], "{err}");
     assert!(
-        err.contains("<stdin>:2:16: error[FNT001]: character U+0628 "),
+        err.contains(
+            "<stdin>:2:16: error[FNT006]: the Arabic script is not drawn, first at character U+0628: "
+        ),
+        "{err}"
+    );
+
+    // A script that is not drawn is told once in the file, whatever the
+    // number of its characters and of the texts that hold some.
+    let scripts = "@notation merise\nentity A \"مرحبا\" {\n  #שלום\n  \"ab नमस्ते\"\n  ไทย\n  \"سلام, שלום\"\n}\n";
+    let (code, _, err) = run_with(&["check", "-"], scripts.as_bytes());
+    assert_eq!(code, 1);
+    let told: Vec<&str> = err
+        .lines()
+        .filter_map(|line| line.split_once(" script is not drawn"))
+        .filter_map(|(head, _)| head.strip_prefix("<stdin>:"))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "2:11: error[FNT006]: the Arabic",
+            "3:4: error[FNT006]: the Hebrew",
+            "4:7: error[FNT006]: the Devanagari",
+            "5:3: error[FNT006]: the Thai",
+        ],
         "{err}"
     );
 

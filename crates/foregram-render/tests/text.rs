@@ -254,7 +254,7 @@ fn a_character_the_font_does_not_draw_is_refused_without_a_position() {
     let style = Style::default();
     let scene = texts(vec![
         text(500, 2200, 1300, Weight::Regular, "ok"),
-        text(500, 2200, 1300, Weight::Bold, "xب"),
+        text(500, 2200, 1300, Weight::Bold, "xԱ"),
         text(500, 2200, 1300, Weight::Regular, "😀"),
     ]);
     for fault in [
@@ -265,7 +265,7 @@ fn a_character_the_font_does_not_draw_is_refused_without_a_position() {
         assert!(fault.pos.is_none());
         assert_eq!(
             fault.text(),
-            "character U+0628 is not in the embedded fonts"
+            "character U+0531 is not in the embedded fonts"
         );
     }
     // A text that is not drawn is not judged.

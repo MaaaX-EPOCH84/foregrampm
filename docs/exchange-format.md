@@ -1228,11 +1228,12 @@ precomposed letter is written instead, `é` rather than `e` followed by
 U+0301. The voiced sound marks of kana and the conjoining letters of
 hangul (U+1100 to U+11FF and their extensions) are refused likewise, `が`
 and `한` being written as one character. Both weights draw the same
-characters: 2027 from Lato, 1396 emoji of one character, 43,793 more from the
+characters: 2026 from Lato, 1396 emoji of one character, 43,793 more from the
 CJK font. Every other character
-of a text to be drawn is refused, `FNT001`, at the line and column where
+of a text to be drawn is refused, at the line and column where
 it stands in the source file — in a string, after the escapes before it,
-counted as written. A build without the
+counted as written —, with `FNT006` when its script is one of those
+[left out](#scripts-left-out), with `FNT001` otherwise. A build without the
 CJK font refuses the characters of the CJK blocks with `FNT003`, whether a
 language is given or not.
 
@@ -1241,7 +1242,7 @@ ink lacks 265 of them, the most recent and some sequences. An emoji its font doe
 refused, `FNT004`, once, at its first character: it is neither drawn in
 pieces nor shown the other way. A build without the emoji fonts refuses
 them all with `FNT005`. In a file, `FNT002`, `FNT003` and `FNT005` are
-reported at the first character only.
+reported at the first character only, `FNT006` at the first of each script.
 
 **Subset.** A drawing embeds only the glyphs it uses, the emoji aside, which
 are shapes in the SVG and in no font: `.notdef` first,
@@ -1261,15 +1262,72 @@ table, format 12, when a character is past U+FFFF. Its outlines are
 rewritten without subroutines or hints, one operator for a line or an arc,
 every coordinate as released: no curve is converted.
 
+### Scripts left out
+
+A text is drawn one glyph after the other, from left to right, each glyph
+chosen by its character alone. Two kinds of scripts cannot be drawn so,
+whatever the font, and are refused with `FNT006`:
+
+- **those written from right to left**: Hebrew, Arabic, Syriac, Thaana,
+  N'Ko, Adlam. Left to right, their words would read backwards; and a line
+  that mixes them with Latin words or with numbers has an order of its own,
+  which the bidirectional algorithm of Unicode computes;
+- **those that need shaping**, where a glyph depends on its neighbours. The
+  letters of Arabic, Syriac or Mongolian join and change form with their
+  place in the word. In Devanagari, Bengali, Tamil and the other scripts of
+  India, in Khmer, Myanmar or Tibetan, consonants merge or stack, and a
+  vowel may be drawn before the consonant it follows. In Thai and Lao, the
+  vowels and the tone marks stand over and under the consonant, one above
+  the other. The rules are in the layout tables of the font, `GSUB` and
+  `GPOS`.
+
+Drawn all the same, such a text would be wrong without looking so to
+someone who does not read it: the file is refused instead.
+
+The list is that of the data of Unicode 18.0, 98 scripts in use or
+historic: a script is written from right to left when it has characters of
+bidirectional class `R` or `AL`; it needs shaping when it has characters
+that join, of joining type `D`, `R` or `L`, or a dependent vowel that is a
+combining mark. The refusal names the script as Unicode does, says which of
+the two reasons holds, or both, and comes once for each script of a file, at
+its first character. A character that several scripts share, such as the
+Arabic comma U+060C or the danda U+0964, counts for the script of its block.
+
+The characters that set the direction of a text, the mark U+200F and the
+controls U+202A to U+202E and U+2066 to U+2069, are refused with `FNT001`:
+a browser obeys them, and would move in the SVG what was measured in place.
+
+The remaining scripts without a font here — Armenian, Georgian, Ethiopic
+and others — are refused character by character, with `FNT001`: most lack
+nothing but the font.
+
+**What adding them would take.** A script refused with
+`FNT001` takes a font under a licence that allows embedding, put behind
+Lato as the CJK font is. One refused with `FNT006` takes:
+
+- a font for each script, in two weights, with its layout tables;
+- a shaping engine, which turns a run of characters into placed glyphs by
+  `GSUB` and `GPOS`: a library whose version is pinned, so that the same
+  text keeps giving the same bytes, or one written here;
+- for those written from right to left, the bidirectional algorithm, Unicode
+  Standard Annex 9, and a choice for the direction of a text and the side
+  its lines start from;
+- widths, subsets and PNG outlines taken from the placed glyphs, no longer
+  from the characters;
+- in the SVG, the assurance that the browser, which shapes the text itself,
+  places it as it was measured; or glyphs drawn as shapes under a
+  transparent text, as the emoji are.
+
 ### Codes
 
 | Code | Refusal |
 |---|---|
-| FNT001 | Character of a text to be drawn that the embedded fonts do not draw: not mapped, a control character, or a combining mark |
+| FNT001 | Character of a text to be drawn that the embedded fonts do not draw: not mapped, a control character, one that sets the direction of the text, or a combining mark, its script being none of those of `FNT006` |
 | FNT002 | Character that the CJK font draws, in a text whose language is not given |
 | FNT003 | Character of the CJK blocks, in a build without the CJK font |
 | FNT004 | Emoji, of one character or a sequence, that the font of its look, in colour or in the ink, does not have |
 | FNT005 | Emoji, in a build without the emoji fonts |
+| FNT006 | Script written from right to left, or that needs shaping: not drawn, whatever the font |
 
 ## Internal errors
 

@@ -606,7 +606,7 @@ fn the_documentation_lists_every_code_and_no_other() {
     // code of the source format listed here would be one too many.
     let documented = codes_in(&table_rows(&doc()), false, ALL);
     assert_eq!(produced, documented);
-    assert_eq!(produced.len(), 96);
+    assert_eq!(produced.len(), 97);
 
     // Each refusal the code can utter is provoked by at least one test:
     // those of this file, and those that follow the code in json.rs, in the

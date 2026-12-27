@@ -294,7 +294,7 @@ fn a_picture_has_the_bounds_of_a_scene() {
         vec![text(0, 500, "ب")],
     )]);
     for fault in [one.svg().unwrap_err(), one.png(1).unwrap_err()] {
-        assert_eq!(fault.code, "FNT001");
+        assert_eq!(fault.code, "FNT006");
         assert!(fault.pos.is_none());
     }
 }

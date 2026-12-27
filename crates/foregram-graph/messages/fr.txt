@@ -116,6 +116,7 @@ DRW003 = échec de l'encodage PNG : {error}
 # Police embarquée : un texte que le dessin montrerait
 FNT001 = le caractère {char} n'est pas dans les polices embarquées
 FNT001.combining = la marque combinante {char} ne se place pas sans mise en forme : écrire le caractère précomposé
+FNT001.direction = le caractère {char} change le sens du texte, qui n'est dessiné que de gauche à droite : le retirer
 FNT002 = le caractère {char} demande la police CJK, dont les formes dépendent de la langue : `@lang` en déclare une parmi {langs}
 FNT003 = le caractère {char} demande la police CJK, absente de cette version compilée (feature Cargo `cjk`)
 FNT004 = la police d'emojis en couleur n'a pas l'emoji {char}
@@ -123,6 +124,9 @@ FNT004.mono = la police d'emojis monochrome n'a pas l'emoji {char} : U+FE0F à 
 FNT004.sequence = la police d'emojis en couleur n'a pas d'emoji pour cette suite de {n} caractères, à partir de {char}
 FNT004.sequence-mono = la police d'emojis monochrome n'a pas d'emoji pour cette suite de {n} caractères, à partir de {char} : U+FE0F après le premier, ou `@emoji color`, demande celui en couleur
 FNT005 = l'emoji {char} demande les polices d'emojis, absentes de cette version compilée (feature Cargo `emoji`)
+FNT006 = l'écriture {script} (nom Unicode) n'est pas dessinée, premier caractère {char} : la forme ou la place de ses lettres dépend de leurs voisines
+FNT006.both = l'écriture {script} (nom Unicode) n'est pas dessinée, premier caractère {char} : elle se lit de droite à gauche, et la forme de ses lettres dépend de leurs voisines
+FNT006.rtl = l'écriture {script} (nom Unicode) n'est pas dessinée, premier caractère {char} : elle se lit de droite à gauche
 
 # Erreurs internes : un invariant du produit est rompu, le fichier peut être juste
 INT001 = erreur interne, à signaler : le nœud « {id} » n'a pas de place dans un placement tenu pour vérifié

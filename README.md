@@ -88,8 +88,11 @@ a first simple one, are beside them under
 Chinese, Japanese and Korean texts are drawn with a font of 40 MB, compiled
 in by default; a file that holds some declares its language, `@lang ja` for
 instance. Emoji are drawn too, in colour, or in the ink of the text with
-`@emoji mono`, from 7 MB of fonts. Without them all, the command is much
-smaller:
+`@emoji mono`, from 7 MB of fonts. Scripts written from right to left or
+that need shaping, such as Arabic, Hebrew, Devanagari or Thai, are refused,
+never drawn wrong: see
+[Scripts left out](docs/exchange-format.md#scripts-left-out). Without those
+fonts, the command is much smaller:
 
 ```
 cargo build --release -p foregram --no-default-features

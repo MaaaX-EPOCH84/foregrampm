@@ -52,8 +52,8 @@
 //!   `Font::width`, `Font::ascent` and `Font::descent` in hundredths of a
 //!   pixel, `Font::ink_ascent` and `Font::ink_descent` for the ink that
 //!   goes past them, `Font::uncovered` and [`Uncovered`] for the characters it does
-//!   not draw, `Font::refusal` for what a file is told of one,
-//!   `Font::subset` and `Font::cjk_subset` for the fonts a
+//!   not draw, `Font::refusal` for what a file is told of one and
+//!   `Font::first_refusals` for what it is told once, `Font::subset` and `Font::cjk_subset` for the fonts a
 //!   drawing embeds.
 //! - **Language**: `Scene::svg_in`, `Scene::png_in`, `Picture::svg_in` and
 //!   `Picture::png_in` draw as the methods without the suffix do, for texts
@@ -84,6 +84,7 @@ mod emoji;
 mod font;
 mod picture;
 mod scene;
+mod scripts;
 mod shapes;
 mod svg;
 

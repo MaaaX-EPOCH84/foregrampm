@@ -196,7 +196,7 @@ fn both_weights_cover_the_same_characters() {
         covered += part.len() - refused.len();
     }
     // 2164 characters mapped, less U+0000 and 136 combining marks.
-    assert_eq!(covered, 2027 + if EMOJI { 1409 - 13 } else { 0 });
+    assert_eq!(covered, 2026 + if EMOJI { 1409 - 13 } else { 0 });
 }
 
 /// Whether this build holds the emoji fonts: 1409 characters are an emoji
@@ -206,18 +206,94 @@ const EMOJI: bool = cfg!(feature = "emoji");
 #[test]
 fn the_refusal_names_the_code_point() {
     let at = Pos { line: 3, col: 7 };
-    let diag = uncovered(0, 'ก', false).diagnostic(at);
+    let diag = uncovered(0, 'Ա', false).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
     assert_eq!(diag.pos, at);
     assert_eq!(
         diag.render(Catalog::english()),
-        "3:7: error[FNT001]: character U+0E01 is not in the embedded fonts"
+        "3:7: error[FNT001]: character U+0531 is not in the embedded fonts"
     );
     let diag = uncovered(1, '\u{301}', true).diagnostic(at);
     assert_eq!(diag.code, "FNT001");
     assert_eq!(
         diag.render(Catalog::french()),
         "3:7: erreur[FNT001]\u{a0}: la marque combinante U+0301 ne se place pas sans mise en forme\u{a0}: écrire le caractère précomposé"
+    );
+}
+
+#[test]
+fn a_script_left_out_is_refused_by_its_name_and_why() {
+    let at = Pos { line: 3, col: 7 };
+    let refused = |c| uncovered(0, c, false).diagnostic(at);
+    for (c, text) in [
+        (
+            'ก',
+            "3:7: error[FNT006]: the Thai script is not drawn, first at character U+0E01: the shape or the place of its letters depends on their neighbours",
+        ),
+        (
+            'ב',
+            "3:7: error[FNT006]: the Hebrew script is not drawn, first at character U+05D1: it is written from right to left",
+        ),
+        (
+            'ب',
+            "3:7: error[FNT006]: the Arabic script is not drawn, first at character U+0628: it is written from right to left, and the shape of its letters depends on their neighbours",
+        ),
+    ] {
+        let diag = refused(c);
+        assert_eq!((diag.code, diag.pos), ("FNT006", at));
+        assert_eq!(diag.render(Catalog::english()), text);
+    }
+    assert_eq!(
+        refused('ब').render(Catalog::french()),
+        "3:7: erreur[FNT006]\u{a0}: l'écriture Devanagari (nom Unicode) n'est pas dessinée, premier caractère U+092C\u{a0}: la forme ou la place de ses lettres dépend de leurs voisines"
+    );
+    // The baht sign is in the block of Thai, and Lato has it.
+    assert_eq!(regular().uncovered("฿"), []);
+}
+
+#[test]
+fn a_character_that_turns_the_text_is_refused() {
+    // A browser obeys U+200F, which Lato maps, and moves what follows it.
+    for c in ['\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}'] {
+        for lang in std::iter::once(None).chain(Lang::ALL.map(Some)) {
+            let font = Font::embedded_in(Weight::Regular, lang).unwrap();
+            assert_eq!(font.uncovered(&format!("a{c}")), [uncovered(1, c, false)]);
+        }
+        let diag = uncovered(1, c, false).diagnostic(Pos::NONE);
+        assert_eq!(
+            (diag.code, diag.message.key),
+            ("FNT001", "FNT001.direction")
+        );
+    }
+    assert_eq!(
+        uncovered(0, '\u{200F}', false).diagnostic(Pos::NONE).text(),
+        "character U+200F changes the direction of the text, which is drawn from left to right only: remove it"
+    );
+}
+
+#[test]
+fn a_file_is_told_once_of_what_one_answer_settles() {
+    let font = regular();
+    // Two scripts, two characters without a font, two marks.
+    let text = "بب ก Ա ب กก Ա e\u{301}e\u{301}";
+    let refused = |uncovered: Uncovered| {
+        let col = u32::try_from(uncovered.index).unwrap() + 1;
+        font.refusal(text, uncovered, Pos { line: 1, col })
+    };
+    let mut diags: Vec<_> = font.uncovered(text).into_iter().map(refused).collect();
+    assert_eq!(diags.len(), 10);
+    Font::first_refusals(&mut diags);
+    let kept: Vec<_> = diags.iter().map(|d| (d.message.key, d.pos.col)).collect();
+    assert_eq!(
+        kept,
+        [
+            ("FNT006.both", 1),
+            ("FNT006", 4),
+            ("FNT001", 6),
+            ("FNT001", 13),
+            ("FNT001.combining", 16),
+            ("FNT001.combining", 18)
+        ]
     );
 }
 
@@ -497,11 +573,11 @@ mod cjk {
             assert_eq!(regular, bold);
             covered += part.len() - regular.len();
         }
-        // 2027 of Lato, 44221 only the CJK font maps, less its 366 marks
+        // 2026 of Lato, 44221 only the CJK font maps, less its 366 marks
         // and conjoining letters, and the 62 of them that are an emoji,
         // which only the emoji fonts draw.
         let emoji = if EMOJI { 1409 - 13 } else { 0 };
-        assert_eq!(covered, 2027 + 44221 - MARKS - 62 + emoji);
+        assert_eq!(covered, 2026 + 44221 - MARKS - 62 + emoji);
     }
 
     /// The marks and conjoining letters of the CJK font.

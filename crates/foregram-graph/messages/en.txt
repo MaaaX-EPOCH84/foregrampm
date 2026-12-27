@@ -163,6 +163,7 @@ DRW003 = PNG encoding failed: {error}
 # Embedded font: a text the drawing would show
 FNT001 = character {char} is not in the embedded fonts
 FNT001.combining = combining mark {char} cannot be placed without shaping: write the precomposed character
+FNT001.direction = character {char} changes the direction of the text, which is drawn from left to right only: remove it
 FNT002 = character {char} takes the CJK font, whose forms depend on the language: `@lang` declares one of {langs}
 FNT003 = character {char} takes the CJK font, which this build does not hold (Cargo feature `cjk`)
 FNT004 = the colour emoji font has no emoji {char}
@@ -170,6 +171,9 @@ FNT004.mono = the monochrome emoji font has no emoji {char}: U+FE0F after it, or
 FNT004.sequence = the colour emoji font has no emoji for this sequence of {n} characters, from {char}
 FNT004.sequence-mono = the monochrome emoji font has no emoji for this sequence of {n} characters, from {char}: U+FE0F after the first, or `@emoji color`, asks for the colour one
 FNT005 = emoji {char} takes the emoji fonts, which this build does not hold (Cargo feature `emoji`)
+FNT006 = the {script} script is not drawn, first at character {char}: the shape or the place of its letters depends on their neighbours
+FNT006.both = the {script} script is not drawn, first at character {char}: it is written from right to left, and the shape of its letters depends on their neighbours
+FNT006.rtl = the {script} script is not drawn, first at character {char}: it is written from right to left
 
 # Internal errors: an invariant of the product broke, the file may be right
 INT001 = internal error, please report it: node "{id}" has no place in a layout taken as checked

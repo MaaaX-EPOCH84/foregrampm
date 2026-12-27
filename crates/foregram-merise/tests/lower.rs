@@ -573,18 +573,18 @@ fn another_look_gives_other_sizes() {
 #[test]
 fn a_character_the_font_does_not_draw_is_refused_where_its_text_is() {
     // `check` refuses these at their column; the lowering, which no longer
-    // has the file, at the element for a name and at the property.
+    // has the file, at the element for a name and at the property. A script
+    // that is not drawn is told once, at its first character.
     let text = format!(
-        "{HEAD}entity A \"ab ب ج\" {{\n  #id\n  \"cafe\\u{{301}}\"\n}}\nentity B {{ #id }}\n\
+        "{HEAD}entity A \"ab Ա ب ج\" {{\n  #id\n  \"cafe\\u{{301}}\"\n}}\nentity B {{ #id }}\n\
          association R \"ب\" {{ A 0,n; B 0,n }}\n"
     );
     assert_eq!(
         places(&text, &Look::default()),
         [
             ("FNT001", 2, 1),
-            ("FNT001", 2, 1),
-            ("FNT001.combining", 4, 3),
-            ("FNT001", 7, 1)
+            ("FNT006.both", 2, 1),
+            ("FNT001.combining", 4, 3)
         ]
     );
     let Err(diags) = lower_with(text.as_bytes(), "g", &Look::default()) else {
@@ -592,7 +592,7 @@ fn a_character_the_font_does_not_draw_is_refused_where_its_text_is() {
     };
     assert_eq!(
         diags[0].text(),
-        "character U+0628 is not in the embedded fonts"
+        "character U+0531 is not in the embedded fonts"
     );
     assert!(
         diags[2]
@@ -613,7 +613,7 @@ fn a_model_without_its_language_is_refused_once() {
     };
     assert_eq!(
         places(&text, &Look::default()),
-        [(missing, 2, 1), ("FNT001", 5, 3)]
+        [(missing, 2, 1), ("FNT006.both", 5, 3)]
     );
 }
 

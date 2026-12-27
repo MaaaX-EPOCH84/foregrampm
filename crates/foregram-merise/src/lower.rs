@@ -397,23 +397,10 @@ impl Cdm {
             })
         } else {
             diags.sort_by(|a, b| (a.pos, a.code).cmp(&(b.pos, b.code)));
-            first_of_the_file(&mut diags);
+            Font::first_refusals(&mut diags);
             Err(diags)
         }
     }
-}
-
-/// Keeps the first refusal of a character that needs a language, and the
-/// first that needs a font the build does not hold: one directive, or one
-/// other build, answers for all of them.
-fn first_of_the_file(diags: &mut Vec<Diagnostic>) {
-    let mut seen = Vec::new();
-    diags.retain(|diag| {
-        let once = matches!(diag.code, "FNT002" | "FNT003" | "FNT005");
-        let kept = !once || !seen.contains(&diag.code);
-        seen.push(diag.code);
-        kept
-    });
 }
 
 /// The box of an element and its text: the name in a band of its own, a

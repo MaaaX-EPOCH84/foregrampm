@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foregram_graph::{Diagnostic, Emoji, Lang, Message, Pos, Writing};
+use foregram_graph::{Arg, Diagnostic, Emoji, Lang, Message, Pos, Writing};
 
 #[cfg(feature = "png")]
 use crate::cff::Path;
@@ -27,6 +27,7 @@ use crate::cjk::{self, Face, Missing};
 #[cfg(feature = "png")]
 use crate::emoji::Part;
 use crate::emoji::{self, Faces};
+use crate::scripts::{self, Reason};
 
 const REGULAR: &[u8] = include_bytes!("../fonts/Lato-Regular.ttf");
 const BOLD: &[u8] = include_bytes!("../fonts/Lato-Bold.ttf");
@@ -86,6 +87,7 @@ impl Uncovered {
     /// `FNT002` when only a language is missing to draw it, `FNT003` when
     /// it takes the CJK font and the build does not hold it, `FNT004` for
     /// an emoji and `FNT005` when the build does not hold its fonts,
+    /// `FNT006` for a script that a font would not be enough to draw,
     /// `FNT001` otherwise. [`Font::refusal`] knows the text, and says more
     /// of an emoji.
     pub fn diagnostic(self, pos: Pos) -> Diagnostic {
@@ -100,7 +102,16 @@ impl Uncovered {
                     Message::new("FNT002").text("langs", langs.join(", "))
                 }
                 Missing::Font => Message::new("FNT003"),
-                Missing::Nothing => Message::new("FNT001"),
+                Missing::Nothing => match scripts::left_out(self.char) {
+                    Some((script, reason)) => Message::new(match reason {
+                        Reason::Shaping => "FNT006",
+                        Reason::RightToLeft => "FNT006.rtl",
+                        Reason::Both => "FNT006.both",
+                    })
+                    .text("script", script),
+                    None if scripts::directs(self.char) => Message::new("FNT001.direction"),
+                    None => Message::new("FNT001"),
+                },
             }
         };
         Diagnostic::new(pos, message.text("char", self.code()))
@@ -428,7 +439,7 @@ impl Font {
         if COMBINING.iter().any(|&(a, b)| (a..=b).contains(&code)) || cjk::combining(c) {
             return Err(true);
         }
-        if c.is_control() {
+        if c.is_control() || scripts::directs(c) {
             return Err(false);
         }
         match self.cmap.binary_search_by_key(&c, |&(c, _)| c) {
@@ -496,6 +507,31 @@ impl Font {
             (_, Emoji::Mono, n) => Message::new("FNT004.sequence-mono").text("n", n),
         };
         Diagnostic::new(pos, message.text("char", uncovered.code()))
+    }
+
+    /// Of the refusals of a file, in order, keeps the first of those that
+    /// have one answer for all: a language to declare (`FNT002`), another
+    /// build (`FNT003`, `FNT005`), a script that is not drawn (`FNT006`,
+    /// the first of each script). The others stay as they are.
+    pub fn first_refusals(diags: &mut Vec<Diagnostic>) {
+        let mut seen: Vec<(&'static str, Option<Arg>)> = Vec::new();
+        diags.retain(|diag| {
+            let script = match diag.code {
+                "FNT002" | "FNT003" | "FNT005" => None,
+                "FNT006" => {
+                    let mut args = diag.message.args.iter();
+                    args.find(|(name, _)| *name == "script")
+                        .map(|(_, script)| script.clone())
+                }
+                _ => return true,
+            };
+            let cause = (diag.code, script);
+            let first = !seen.contains(&cause);
+            if first {
+                seen.push(cause);
+            }
+            first
+        });
     }
 
     /// The width of a text on one line at `size`, both in hundredths of a
